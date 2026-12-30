@@ -1,29 +1,27 @@
-FROM node:18-buster AS builder
+FROM node:24-bookworm AS builder
 WORKDIR /app
 
-COPY package.json ./package.json
-COPY yarn.lock ./yarn.lock
+COPY package.json yarn.lock ./
+RUN yarn install --frozen-lockfile --ignore-engines
 
-RUN yarn install
-
+COPY tsconfig.json ./
 COPY src ./src
-COPY tsconfig.json ./tsconfig.json
-
+COPY game ./game
 RUN yarn build
 
-FROM node:18-buster
+FROM node:24-bookworm
 WORKDIR /app
 
-COPY --from=builder /app/package.json ./package.json
-COPY --from=builder /app/yarn.lock ./yarn.lock
-
-RUN yarn install --production
+COPY package.json yarn.lock ./
+RUN yarn install --frozen-lockfile --ignore-engines --production
 
 COPY --from=builder /app/dist ./dist
 COPY src/views ./src/views
 COPY src/public ./src/public
 COPY numbers ./numbers
 
+ENV DATA_DIR=/app/data
+VOLUME /app/data
 EXPOSE 3000
 
 CMD ["yarn", "start"]

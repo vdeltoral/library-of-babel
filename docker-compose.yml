@@ -4,7 +4,7 @@ services:
     ports:
       - "3000:3000"
     volumes:
-      - "./leveldb:/app/leveldb"
+      - "./data:/app/data"
     healthcheck:
       test: curl --fail http://localhost:3000 || exit 1
       interval: 60s

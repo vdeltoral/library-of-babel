@@ -100,7 +100,11 @@ export class Input {
 
   private down(e: PointerEvent): void {
     if (e.button > 0) return;
-    this.canvas.setPointerCapture(e.pointerId);
+    try {
+      this.canvas.setPointerCapture(e.pointerId);
+    } catch {
+      // the finger is already gone
+    }
     this.pointers.set(e.pointerId, {
       x: e.clientX,
       y: e.clientY,

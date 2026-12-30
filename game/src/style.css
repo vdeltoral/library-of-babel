@@ -271,6 +271,12 @@ kbd {
   visibility: hidden;
 }
 
+/* out of the way of the thumb */
+.stick:not([hidden]) ~ .hud .offers {
+  opacity: 0;
+  visibility: hidden;
+}
+
 .stick {
   position: fixed;
   left: -52px;

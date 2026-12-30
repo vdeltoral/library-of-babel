@@ -13,7 +13,10 @@ A walkable, isometric Library of Babel for the browser. A fork of [tdjsnelling/b
 | `src/store.ts` | Key-value store: S3 if `AWS_REGION` and `BUCKET_NAME` are set, else files in `DATA_DIR` |
 | `game/` | The client: three.js, Vite, TypeScript without a framework |
 | `game/src/layout.ts` | Measurements of a room, in metres. All geometry uses them |
+| `game/src/game.ts` | The rules: modes, camera, travel between rooms and floors |
+| `game/src/cells.ts` | The 3 × 3 rooms that are drawn. The librarian stays near the origin and the rooms move |
 | `game/src/render/` | Materials (`ink.ts`) and geometry |
+| `game/src/ui/` | HTML over the picture: buttons, reader, search, bookmarks |
 | `art/` | The source drawings |
 | `tools/pack_art.py` | Packs `art/` into `game/public/art/` and `game/src/art.json`. Never edit those two by hand |
 
@@ -21,10 +24,10 @@ A walkable, isometric Library of Babel for the browser. A fork of [tdjsnelling/b
 
 ```
 yarn install --frozen-lockfile --ignore-engines
-yarn build                                    # server, to dist/src
+yarn build                                    # server to dist/src, game to dist/game
 yarn test                                     # needs a build first
 yarn lint
-node_modules/.bin/tsc -p game/tsconfig.json   # typecheck the game
+yarn dev:game                                 # game with live reload, needs the server on port 3000
 uv run tools/pack_art.py [walls tiles spines props librarian interface]
 HOST=127.0.0.1 PORT=3000 DATA_DIR=./data yarn start
 ```

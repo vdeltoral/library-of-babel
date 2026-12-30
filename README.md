@@ -1,6 +1,42 @@
-# babel
+# Library of Babel
 
-A functional, complete, true-to-scale re-creation of the [Library of Babel](https://en.wikipedia.org/wiki/The_Library_of_Babel) [[.pdf](https://libraryofbabel.app/pdf/Borges-The-Library-of-Babel.pdf)].
+A game for the browser: walk through the [Library of Babel](https://en.wikipedia.org/wiki/The_Library_of_Babel), room after hexagonal room, take any book from its shelf and read it. The library holds every possible book of 1,312,000 characters, and each book is always in the same place.
+
+This is a fork of [tdjsnelling/babel](https://github.com/tdjsnelling/babel) by [Tom Snelling](https://tdjs.dev), whose library, search and text pages it runs on. The text pages are still here, at `/text`.
+
+### Controls
+
+| | Keyboard and mouse | Touch |
+|---|---|---|
+| Walk | WASD or arrow keys, or click the floor | Drag, or tap the floor |
+| Run | Shift | Drag further |
+| Stairs | R and F | Up and Down |
+| Turn the view | Q and E | Arrow buttons |
+| Browse a wall, take a book | Space, or click | Tap |
+| Turn a page | ← and → | Swipe |
+| Close | Esc | Close button |
+
+Search finds the room that holds a text and drops you there. The address bar always links to the room, or to the page of the open book.
+
+### Run it
+
+Needs Node 20.19 or later and Yarn.
+
+```
+$ yarn install --ignore-engines
+$ yarn build
+$ yarn start
+```
+
+The game is then at `http://localhost:3000`. Bookmarks and search results are kept in `./data`; set `DATA_DIR` to put them elsewhere, or `AWS_REGION` and `BUCKET_NAME` to use S3. `HOST` and `PORT` set the address. `docker compose up` works too.
+
+To work on the game, run the server and `yarn dev:game` next to it.
+
+### Licences
+
+The code is [GPL-3.0](./LICENSE), like the original. The drawings in `art/` were made for this game. The typeface is [IM Fell DW Pica](https://iginomarini.com/fell/) by Igino Marini, under the [SIL Open Font License](https://openfontlicense.org).
+
+The rest of this page is Tom Snelling's description of the library.
 
 ### What is it?
 
@@ -16,19 +52,9 @@ In its pages, the library contains every possible combination of these character
 
 This is an explorable representation of the complete library, written in TypeScript.
 
-### How do I use it?
+### How do I use the text pages?
 
-You can browse the library at [libraryofbabel.app](https://libraryofbabel.app).
-
-Alternatively, you can clone this repo and run it yourself. To build and start on `http://localhost:3000`:
-
-```
-$ yarn install
-$ yarn build
-$ yarn start
-```
-
-You can then look up a page at the `/ref/...` endpoint, e.g. `/ref/1.1.1.1.1`.
+The original is at [libraryofbabel.app](https://libraryofbabel.app). In this version, you can look up a page at the `/ref/...` endpoint, e.g. `/ref/1.1.1.1.1`.
 
 You can search for a page containing some content at `/search`, navigate to a specific page at `/browse`, and you can visit a random page at `/random`.
 

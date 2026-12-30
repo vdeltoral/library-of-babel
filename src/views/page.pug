@@ -21,6 +21,8 @@ html(lang="en")
 
             div.PageActions
                 button.Button(onclick="highlightWords()") Highlight English words
+                a.noexternal(href=`/walk/${info.uid}.${info.wall}.${info.shelf}.${info.book}.${info.page}`)
+                    button.Button Open in the game
                 a.noexternal(href=`/bookmark/${info.uid}.${info.wall}.${info.shelf}.${info.book}.${info.page}`)
                     button.Button Download bookmark
                 a.noexternal(href=`/pdf/${info.uid}.${info.wall}.${info.shelf}.${info.book}`, target="_blank")
