@@ -1,9 +1,12 @@
 /*
- * s3KeyValueStore.ts
+ * Key-value store for room bookmarks. Values are plain text.
  *
- * Simple key-value store using AWS S3: object key = key, object body = value
+ * With AWS_REGION and BUCKET_NAME set, each key is an S3 object. Without them,
+ * each key is a file in DATA_DIR (default ./data).
  */
 
+import fs from "fs/promises";
+import path from "path";
 import {
   S3Client,
   PutObjectCommand,
@@ -11,38 +14,49 @@ import {
   ListObjectsV2Command,
   ListObjectsV2CommandOutput,
 } from "@aws-sdk/client-s3";
-import { Readable } from "stream";
 import { config } from "dotenv";
 
 config();
 
+const REGION: string | undefined = process.env.AWS_REGION;
+const BUCKET_NAME: string | undefined = process.env.BUCKET_NAME;
+const DATA_DIR = path.resolve(process.env.DATA_DIR || "data");
+
+const COUNT_KEY = "_bookmark_count";
+
+// Most rooms are stored as a short recipe. A room that someone typed in full
+// is up to 1.3 MB, so only the most recent of those are kept.
+const LARGE_VALUE = 100_000;
+const MAX_LARGE_FILES = 200;
+
+const s3 = REGION && BUCKET_NAME ? new S3Client({ region: REGION }) : undefined;
+
 const cache = new Map<string, string>();
 
 function addToCache(key: string, value: string): void {
-  if (cache.has(key)) return;
+  if (key === COUNT_KEY) return;
+  cache.delete(key);
   cache.set(key, value);
-  if (cache.size > 20) cache.delete(cache.keys().next().value);
+  if (cache.size > 20) cache.delete(cache.keys().next().value as string);
 }
 
-// Configuration
-const REGION: string | undefined = process.env.AWS_REGION;
-const BUCKET_NAME: string | undefined = process.env.BUCKET_NAME;
+const fileOf = (key: string) => path.join(DATA_DIR, encodeURIComponent(key));
 
-// Initialize S3 client
-let s3: S3Client | undefined;
-
-if (REGION && BUCKET_NAME) {
-  s3 = new S3Client({
-    region: REGION,
-  });
-} else {
-  console.warn(
-    "warning: missing AWS_REGION or BUCKET_NAME, bookmarks will not be persisted"
-  );
+async function removeOldLargeFiles(): Promise<void> {
+  const large: { file: string; time: number }[] = [];
+  for (const name of await fs.readdir(DATA_DIR)) {
+    const file = path.join(DATA_DIR, name);
+    const stat = await fs.stat(file).catch(() => undefined);
+    if (stat && stat.size >= LARGE_VALUE)
+      large.push({ file, time: stat.mtimeMs });
+  }
+  large.sort((a, b) => b.time - a.time);
+  for (const { file } of large.slice(MAX_LARGE_FILES))
+    await fs.rm(file, { force: true });
 }
 
 /**
- * Store a key-value pair (value as plain text)
+ * Store a key-value pair
  */
 export async function putKeyValue(key: string, value: string): Promise<void> {
   addToCache(key, value);
@@ -56,39 +70,57 @@ export async function putKeyValue(key: string, value: string): Promise<void> {
         ContentType: "text/plain",
       })
     );
+    return;
   }
+
+  await fs.mkdir(DATA_DIR, { recursive: true });
+  const file = fileOf(key);
+  const temporary = `${file}.${process.pid}.${Math.random()
+    .toString(36)
+    .slice(2)}.tmp`;
+  await fs.writeFile(temporary, value);
+  await fs.rename(temporary, file);
+  if (value.length >= LARGE_VALUE) await removeOldLargeFiles();
 }
 
 /**
- * Retrieve a value by key. Throws if key not found
+ * Retrieve a value by key, or undefined if the key does not exist
  */
-export async function getKeyValue(key: string): Promise<string> {
-  if (key !== "_bookmark_count" && cache.has(key)) {
-    console.log(`cache hit for ${key}`);
-    return cache.get(key)!;
-  }
+export async function getKeyValue(key: string): Promise<string | undefined> {
+  const cached = cache.get(key);
+  if (cached !== undefined) return cached;
 
-  console.log(`cache miss for ${key}`);
-
+  let value: string | undefined;
   if (s3) {
-    const response = await s3.send(
-      new GetObjectCommand({ Bucket: BUCKET_NAME, Key: key })
-    );
-    const value = await streamToString(response.Body as Readable);
-
-    if (key !== "_bookmark_count") addToCache(key, value);
-
-    return value;
+    try {
+      const response = await s3.send(
+        new GetObjectCommand({ Bucket: BUCKET_NAME, Key: key })
+      );
+      value = await response.Body?.transformToString("utf-8");
+    } catch (e: any) {
+      if (e?.name !== "NoSuchKey") throw e;
+    }
+  } else {
+    try {
+      value = await fs.readFile(fileOf(key), "utf-8");
+    } catch (e: any) {
+      if (e?.code !== "ENOENT") throw e;
+    }
   }
 
-  throw new Error(`could not get value for ${key}`);
+  if (value !== undefined) addToCache(key, value);
+  return value;
 }
 
 /**
- * Count the number of objects in the bucket
+ * Count the rooms in the store
  */
 export async function countObjects(): Promise<number> {
-  if (!s3) return 0;
+  if (!s3) {
+    const names = await fs.readdir(DATA_DIR).catch(() => [] as string[]);
+    return names.filter((name) => name.startsWith(encodeURIComponent("@")))
+      .length;
+  }
 
   let isTruncated = true;
   let continuationToken: string | undefined = undefined;
@@ -108,16 +140,4 @@ export async function countObjects(): Promise<number> {
   }
 
   return totalCount;
-}
-
-/**
- * Helper to convert a Readable stream to string
- */
-function streamToString(stream: Readable): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    stream.on("data", (chunk: Buffer) => chunks.push(chunk));
-    stream.on("error", reject);
-    stream.on("end", () => resolve(Buffer.concat(chunks).toString("utf-8")));
-  });
 }

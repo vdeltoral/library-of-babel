@@ -17,6 +17,43 @@ import {
 } from "./constants";
 
 /*
+  Reduce a non-negative number modulo N = 32^BOOK_LENGTH - 1.
+
+  2^k = 1 (mod 2^k - 1), so the bits above k can be added back onto the bits
+  below it. It is linear where a division by N is not.
+*/
+export function reduce(binding: GMPFunctions, x: mpz_ptr, N: mpz_ptr): void {
+  const bits = BOOK_LENGTH * Math.log2(ALPHA.length);
+  const high = binding.mpz_t();
+  binding.mpz_init(high);
+
+  while (binding.mpz_cmp(x, N) > 0) {
+    binding.mpz_tdiv_q_2exp(high, x, bits);
+    binding.mpz_tdiv_r_2exp(x, x, bits);
+    binding.mpz_add(x, x, high);
+  }
+  if (binding.mpz_cmp(x, N) === 0) binding.mpz_set_ui(x, 0);
+
+  binding.mpz_clear(high);
+  binding.mpz_t_free(high);
+}
+
+/*
+  Base-32 digits <-> library characters.
+*/
+export function digitsToText(digits: string): string {
+  const chars = new Array(digits.length);
+  for (let i = 0; i < digits.length; i++) chars[i] = NUM_MAP[digits[i]];
+  return chars.join("");
+}
+
+export function textToDigits(text: string): string {
+  const digits = new Array(text.length);
+  for (let i = 0; i < text.length; i++) digits[i] = CHAR_MAP[text[i]];
+  return digits.join("");
+}
+
+/*
   Pre-compute content char <-> base32 maps
 */
 const NUM_MAP = ALPHA.split("").reduce((acc, char, index) => {
@@ -178,7 +215,7 @@ export async function generateContent<T extends boolean>(
   const result = binding.mpz_t();
   binding.mpz_init(result);
   binding.mpz_mul(result, C, seqNumber);
-  binding.mpz_mod(result, result, N);
+  reduce(binding, result, N);
 
   let hash = binding.mpz_to_string(result, ALPHA.length);
 
@@ -297,7 +334,7 @@ export async function lookupContent(
   binding.mpz_init(seqNumber);
   binding.mpz_set_string(seqNumber, hash.join(""), ALPHA.length);
   binding.mpz_mul(seqNumber, seqNumber, I);
-  binding.mpz_mod(seqNumber, seqNumber, N);
+  reduce(binding, seqNumber, N);
 
   const identifier = await getIdentifierFromSequentialContentNumber(
     binding,

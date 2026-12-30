@@ -8,21 +8,20 @@ import formidable from "koa2-formidable";
 import dotenv from "dotenv";
 import path from "path";
 import fs from "fs";
+import compress from "koa-compress";
+import { constants as zlib } from "zlib";
 import { init as gmp_init } from "gmp-wasm";
 import { createHash } from "crypto";
-import { WALLS, SHELVES, BOOKS, PAGES, LINES, CHARS } from "./constants";
+import { WALLS, SHELVES, BOOKS, PAGES, CHARS, PAGE_LENGTH } from "./constants";
+import { initialiseNumbers, generateContent } from "./babel";
 import {
-  initialiseNumbers,
-  generateContent,
-  lookupContent,
-  getRandomIdentifier,
-} from "./babel";
-import {
-  getEmptyBookContent,
-  getEmptyPageBookContent,
-  getRandomCharsBookContent,
-  getRandomWordsBookContent,
-} from "./search";
+  Goal,
+  Library,
+  normaliseText,
+  SearchMode,
+  SEARCH_MODES,
+} from "./library";
+import { apiRouter } from "./api";
 import { generatePdf } from "./pdf";
 import { countObjects, getKeyValue, putKeyValue } from "./store";
 
@@ -31,6 +30,8 @@ dotenv.config();
 const etag = process.env.NF_DEPLOYMENT_SHA
   ? `W/"${process.env.NF_DEPLOYMENT_SHA}"`
   : undefined;
+
+const GAME_DIR = path.resolve("dist/game");
 
 type FormidableRequest = Request & {
   files: {
@@ -59,9 +60,27 @@ const checkBounds = (
     throw new Error(`Page must be between 1 and ${PAGES}. Got: ${page}`);
 };
 
+/** Line and column of the searched text on its page, as `?highlight=` */
+const formatHighlight = ({ page, mark }: Goal) => {
+  if (!mark) return undefined;
+  const start = mark.start - (page - 1) * PAGE_LENGTH;
+  const end = Math.min(start + mark.length, PAGE_LENGTH) - 1;
+  return [
+    Math.floor(start / CHARS),
+    start % CHARS,
+    Math.floor(end / CHARS),
+    (end % CHARS) + 1,
+  ].join(":");
+};
+
 (async () => {
   const { binding, calculate } = await gmp_init();
   const { N, C, I } = await initialiseNumbers(binding);
+  const library = new Library(
+    binding,
+    { N, C, I },
+    { get: getKeyValue, put: putKeyValue }
+  );
 
   const app = new Koa();
   const staticRouter = new Router();
@@ -75,46 +94,28 @@ const checkBounds = (
   const getBookmark = async (
     roomOrHash: string
   ): Promise<{ hash: string; room: string | null }> => {
-    let room;
-
-    const isHash = roomOrHash.startsWith("@");
-
-    if (isHash) {
-      try {
-        room = await getKeyValue(roomOrHash);
-      } catch (e) {
-        room = null;
-      }
-      return { hash: roomOrHash, room };
-    } else {
-      room = roomOrHash;
-
-      if (room.length > 1 && room.startsWith("0")) {
-        room = room.replace(/^0+/, "");
-      }
-
-      const hash = "@" + createHash("sha256").update(room).digest("hex");
-
-      try {
-        room = await getKeyValue(hash);
-      } catch (e) {
-        // we don't need to await this as we'll also store the value in the local KV cache
-        putKeyValue(hash, room as string);
-
-        let bookmarkCount = 0;
-
-        try {
-          bookmarkCount = Number(await getKeyValue("_bookmark_count"));
-        } catch (e: any) {
-          // key does not exist
-        }
-
-        // we don't need to await this for any meaningful reason
-        putKeyValue("_bookmark_count", `${bookmarkCount + 1}`);
-      }
-
-      return { hash, room };
+    if (roomOrHash.startsWith("@")) {
+      const value = await getKeyValue(roomOrHash);
+      return {
+        hash: roomOrHash,
+        room: value ? library.roomDigits(value) : null,
+      };
     }
+
+    const room = roomOrHash.replace(/^0+(?=.)/, "");
+    const hash = "@" + createHash("sha256").update(room).digest("hex");
+
+    if ((await getKeyValue(hash)) === undefined) {
+      await putKeyValue(hash, room);
+      await countBookmark();
+    }
+
+    return { hash, room };
+  };
+
+  const countBookmark = async () => {
+    const count = Number((await getKeyValue("_bookmark_count")) ?? 0);
+    await putKeyValue("_bookmark_count", `${count + 1}`);
   };
 
   app.use(async (ctx, next) => {
@@ -136,6 +137,37 @@ const checkBounds = (
 
     await next();
   });
+
+  app.use(
+    compress({
+      threshold: 1024,
+      br: { params: { [zlib.BROTLI_PARAM_QUALITY]: 5 } },
+    })
+  );
+
+  const hasGame = fs.existsSync(path.join(GAME_DIR, "index.html"));
+
+  app.use(async (ctx, next) => {
+    if (hasGame && (ctx.path === "/" || ctx.path.startsWith("/at/"))) {
+      ctx.remove("ETag");
+      ctx.set("Cache-Control", "no-cache");
+      ctx.type = "html";
+      ctx.body = await fs.promises.readFile(path.join(GAME_DIR, "index.html"));
+      return;
+    }
+    await next();
+  });
+
+  app.use(
+    serve(GAME_DIR, {
+      index: false,
+      setHeaders: (res, file) => {
+        // the build puts a content hash in these names
+        if (file.startsWith(path.join(GAME_DIR, "assets")))
+          res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      },
+    })
+  );
 
   app.use(serve("src/public"));
 
@@ -165,23 +197,26 @@ const checkBounds = (
     ctx.set("X-Response-Time", `${ms}ms`);
   });
 
-  staticRouter.get("/", async (ctx) => {
+  staticRouter.get(hasGame ? "/text" : ["/", "/text"], async (ctx) => {
     ctx.remove("ETag"); // commit-based etag here would mean bookmarkCount only updates on new deployment
 
-    let bookmarkCount = 0;
-
-    try {
-      bookmarkCount = Number(await getKeyValue("_bookmark_count"));
-    } catch (e: any) {
-      // key does not exist
-    }
+    let bookmarkCount = Number((await getKeyValue("_bookmark_count")) ?? 0);
 
     if (!bookmarkCount) {
-      const _bookmarkCount = await countObjects();
-      await putKeyValue("_bookmark_count", `${_bookmarkCount}`);
+      bookmarkCount = await countObjects();
+      await putKeyValue("_bookmark_count", `${bookmarkCount}`);
     }
 
     await ctx.render("index", { bookmarkCount });
+  });
+
+  // From a text page to the same book on its shelf
+  staticRouter.get("/walk/:identifier", async (ctx) => {
+    const [room, ...rest] = ctx.params.identifier.split(".");
+    const { hash } = await getBookmark(room);
+    ctx.redirect(
+      `/at/${[await library.adopt(hash.slice(1)), ...rest].join(".")}`
+    );
   });
 
   staticRouter.get("/about", async (ctx) => {
@@ -457,54 +492,35 @@ const checkBounds = (
   });
 
   dynamicRouter.post("/do-search", async (ctx) => {
-    const { content, mode } = ctx.request.body as {
+    const { content, mode = "empty" } = ctx.request.body as {
       content: string;
-      mode: string;
+      mode?: string;
     };
 
-    const lowerCase = content.toLowerCase();
-    const contentNoNewlines = lowerCase.replace(/\r/g, "").replace(/\n/g, "");
+    const text = normaliseText(content);
 
-    if (contentNoNewlines.length > PAGES * LINES * CHARS) {
+    if (text.replace(/\n/g, "").length > PAGES * PAGE_LENGTH) {
       ctx.status = 400;
       ctx.body = `Content cannot be longer than ${
-        PAGES * LINES * CHARS
+        PAGES * PAGE_LENGTH
       } characters long.`;
       return;
     }
 
-    let book = "";
-    let highlight;
-    let page = 1;
-
-    if (!mode || mode === "empty") {
-      ({ book, page } = getEmptyPageBookContent(lowerCase));
-    } else if (mode === "emptybook") {
-      book = getEmptyBookContent(lowerCase);
-    } else if (mode === "chars") {
-      ({ book, highlight } = getRandomCharsBookContent(lowerCase));
-    } else if (mode === "words") {
-      ({ book, highlight } = getRandomWordsBookContent(lowerCase));
-    }
-
-    if (highlight) {
-      const { startLine, startCol, endLine, endCol } = highlight;
-      page = Math.ceil(startLine / LINES);
-      const newStartLine = startLine - (page - 1) * LINES;
-      const newEndLine = endLine - (page - 1) * LINES;
-      highlight = [newStartLine, startCol, newEndLine, endCol].join(":");
+    if (!text.trim() || !SEARCH_MODES.includes(mode as SearchMode)) {
+      ctx.status = 400;
+      ctx.body = "Nothing to search for";
+      return;
     }
 
     try {
-      const identifier = await lookupContent(binding, book, I, N, page);
-
-      const [room, ...rest] = identifier.split(".");
-      const bookmark = await getBookmark(room);
-      if (!bookmark) {
-        throw new Error("That bookmark does not exist");
-      }
-
-      ctx.body = { ref: [bookmark.hash, ...rest].join("."), highlight };
+      const { hash, goal } = await library.search(text, mode as SearchMode);
+      await countBookmark();
+      const { wall, shelf, book, page } = goal as Goal;
+      ctx.body = {
+        ref: [`@${hash}`, wall, shelf, book, page].join("."),
+        highlight: formatHighlight(goal as Goal),
+      };
     } catch (e: any) {
       console.error(e);
       ctx.status = 500;
@@ -514,16 +530,12 @@ const checkBounds = (
 
   dynamicRouter.get("/random", async (ctx) => {
     try {
-      const identifier = await getRandomIdentifier(binding);
-
-      const [room, ...rest] = identifier.split(".");
-      const bookmark = await getBookmark(room);
-      if (!bookmark) {
-        throw new Error("That bookmark does not exist");
-      }
+      const { hash, goal } = await library.random();
+      await countBookmark();
+      const { wall, shelf, book, page } = goal as Goal;
 
       ctx.status = 302;
-      ctx.redirect(`/ref/${[bookmark.hash, ...rest].join(".")}`);
+      ctx.redirect(`/ref/${[`@${hash}`, wall, shelf, book, page].join(".")}`);
     } catch (e: any) {
       ctx.status = 500;
       ctx.body = e.message;
@@ -565,9 +577,11 @@ const checkBounds = (
     }
   });
 
-  const port = process.env.PORT || 3000;
+  const port = Number(process.env.PORT || 3000);
+  const host = process.env.HOST;
+  app.use(apiRouter(library).routes());
   app.use(staticRouter.routes());
   app.use(dynamicRouter.routes());
-  app.listen(port);
-  console.log(`listening on http://localhost:${port}`);
+  app.listen(port, host);
+  console.log(`listening on http://${host ?? "localhost"}:${port}`);
 })();

@@ -5,16 +5,11 @@ import { ALPHA, CHARS, LINES, PAGES } from "./constants";
 // Precompute for fast membership checks
 const allowed = new Set(ALPHA);
 
-const getHighlightPos = (start: number, length: number) => {
-  const startLine = Math.floor(start / CHARS);
-  const startCol = start % CHARS;
+/** A source of numbers in [0, 1). A seeded one makes the same book every time. */
+export type Random = () => number;
 
-  const endPos = start + length;
-  const endLine = Math.floor(endPos / CHARS);
-  const endCol = endPos % CHARS;
-
-  return { startLine, startCol, endLine, endCol };
-};
+/** Where the searched text sits, counted in characters from the first page. */
+export type Mark = { start: number; length: number };
 
 export const getEmptyBookContent = (content: string) => {
   const lines = content.split("\n");
@@ -41,10 +36,13 @@ export const getEmptyBookContent = (content: string) => {
   return bookArr.join("");
 };
 
-const randAlphaChar = () => ALPHA[(Math.random() * ALPHA.length) | 0];
+const randAlphaChar = (random: Random) => ALPHA[(random() * ALPHA.length) | 0];
 
-export const getEmptyPageBookContent = (content: string) => {
-  const randomPage = Math.floor(Math.random() * PAGES);
+export const getEmptyPageBookContent = (
+  content: string,
+  random: Random = Math.random
+) => {
+  const randomPage = Math.floor(random() * PAGES);
   const startChar = randomPage * LINES * CHARS;
 
   const lines = content.split("\n");
@@ -64,7 +62,8 @@ export const getEmptyPageBookContent = (content: string) => {
 
   const bookArr = new Array(PAGES * LINES * CHARS);
 
-  for (let i = 0; i < PAGES * LINES * CHARS; i++) bookArr[i] = randAlphaChar();
+  for (let i = 0; i < PAGES * LINES * CHARS; i++)
+    bookArr[i] = randAlphaChar(random);
 
   for (let i = 0; i < page.length; i++) bookArr[startChar + i] = page[i];
 
@@ -73,64 +72,62 @@ export const getEmptyPageBookContent = (content: string) => {
   return { book, page: randomPage + 1 };
 };
 
-export const getRandomCharsBookContent = (content: string) => {
-  const randomStartPosition =
-    Math.floor(
-      Math.random() * (PAGES * LINES * CHARS - content.length + 1) +
-        content.length
-    ) - content.length;
+const getRandomStart = (length: number, random: Random) =>
+  Math.floor(random() * (PAGES * LINES * CHARS - length + 1));
 
-  const noLineBreaks = content.replace(/\r/g, "").replace(/\n/g, "");
+export const getRandomCharsBookContent = (
+  content: string,
+  random: Random = Math.random
+): { book: string; mark: Mark } => {
+  const text = content.replace(/[\r\n]/g, "");
+  const start = getRandomStart(text.length, random);
 
   const bookArr = new Array(PAGES * LINES * CHARS);
 
-  for (let i = 0; i < PAGES * LINES * CHARS; i++) bookArr[i] = randAlphaChar();
+  for (let i = 0; i < PAGES * LINES * CHARS; i++)
+    bookArr[i] = randAlphaChar(random);
 
-  for (let i = 0; i < noLineBreaks.length; i++) {
-    bookArr[randomStartPosition + i] = noLineBreaks[i];
-  }
+  for (let i = 0; i < text.length; i++) bookArr[start + i] = text[i];
 
-  const book = bookArr.join("");
-
-  const highlight = getHighlightPos(randomStartPosition, noLineBreaks.length);
-
-  return { book, highlight };
+  return { book: bookArr.join(""), mark: { start, length: text.length } };
 };
 
-export const getRandomWordsBookContent = (content: string) => {
-  const popularWords = words.getMostPopular(5000) as string[];
+const popularWords = (words.getMostPopular(5000) as string[]).filter((word) =>
+  /^[a-z]+$/.test(word)
+);
+const longestWord = Math.max(...popularWords.map((word) => word.length));
 
-  const randomStartPosition =
-    Math.floor(
-      Math.random() * (PAGES * LINES * CHARS - content.length + 1) +
-        content.length
-    ) - content.length;
+/** Random words and spaces, exactly `length` characters. */
+const getRandomWords = (length: number, random: Random): string => {
+  const parts: string[] = [];
+  let left = length;
 
-  const noLineBreaks = content.replace(/\r/g, "").replace(/\n/g, "");
-
-  let book = "";
-
-  while (book.length < randomStartPosition) {
-    const viableWords = popularWords.filter(
-      (w) => w.length <= randomStartPosition - book.length - 1
-    );
-    book += `${
-      viableWords[Math.floor(Math.random() * viableWords.length)] || ""
-    } `;
-  }
-  book += `${noLineBreaks} `;
-  while (book.length < PAGES * LINES * CHARS) {
-    const viableWords = popularWords.filter(
-      (w) => w.length <= PAGES * LINES * CHARS - book.length - 1
-    );
-    book += `${
-      viableWords[Math.floor(Math.random() * viableWords.length)] || ""
-    } `;
+  while (left > 0) {
+    // every word fits until the very end, so only then is it worth filtering
+    const viable =
+      left > longestWord
+        ? popularWords
+        : popularWords.filter((word) => word.length < left);
+    const word = viable[Math.floor(random() * viable.length)] ?? "";
+    parts.push(word, " ");
+    left -= word.length + 1;
   }
 
-  while (book.length < PAGES * LINES * CHARS) book += " ";
+  return parts.join("");
+};
 
-  const highlight = getHighlightPos(randomStartPosition, noLineBreaks.length);
+export const getRandomWordsBookContent = (
+  content: string,
+  random: Random = Math.random
+): { book: string; mark: Mark } => {
+  const text = content.replace(/[\r\n]/g, "");
+  const start = getRandomStart(text.length, random);
+  const end = start + text.length;
 
-  return { book, highlight };
+  const book = [getRandomWords(start, random), text];
+  if (end < PAGES * LINES * CHARS) {
+    book.push(" ", getRandomWords(PAGES * LINES * CHARS - end - 1, random));
+  }
+
+  return { book: book.join(""), mark: { start, length: text.length } };
 };
