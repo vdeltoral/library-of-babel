@@ -191,17 +191,11 @@ export class Sound {
 
   step(at = this.now): void {
     this.left = !this.left;
-    const pitch = (this.left ? 92 : 104) * (0.94 + Math.random() * 0.12);
-    this.knock(at, pitch, 0.16, 0.09);
-    this.puff(at, {
-      type: "lowpass",
-      from: 900,
-      to: 300,
-      gain: 0.09,
-      decay: 0.05,
-    });
-    // the sole scuffs
-    this.puff(at + 0.05, { from: 2600, to: 1700, gain: 0.012, decay: 0.07 });
+    const pitch = (this.left ? 205 : 236) * (0.93 + Math.random() * 0.14);
+    // heel, then sole
+    this.knock(at, pitch, 0.07, 0.035, 0.3);
+    this.puff(at, { from: 1500, to: 800, q: 1.2, gain: 0.17, decay: 0.03 });
+    this.puff(at + 0.07, { from: 2100, to: 1200, gain: 0.05, decay: 0.04 });
   }
 
   creak(at = this.now): void {
@@ -258,24 +252,28 @@ export class Sound {
   }
 
   page(at = this.now): void {
-    const q = 0.5;
-    const decay = 0.12;
-    this.puff(at, { from: 1500, to: 4200, q, gain: 0.07, attack: 0.09, decay });
-    this.puff(at + 0.13, {
-      from: 5200,
-      to: 2400,
-      q,
-      gain: 0.05,
-      attack: 0.03,
-      decay,
+    // paper crackles: many short grains, dense in the middle of the turn
+    for (let i = 0; i < 110; i++) {
+      const t = (Math.random() + Math.random()) / 2;
+      this.puff(at + t * 0.42, {
+        from: 2400 + Math.random() * 5200,
+        q: 1.1,
+        gain: 0.02 + Math.random() * 0.06 * (1 - Math.abs(t - 0.5)),
+        attack: 0.001,
+        decay: 0.012 + Math.random() * 0.04,
+        wet: 0.08,
+      });
+    }
+    this.puff(at + 0.05, {
+      from: 2600,
+      to: 4600,
+      q: 0.4,
+      gain: 0.045,
+      attack: 0.12,
+      decay: 0.18,
     });
-    this.puff(at + 0.27, {
-      type: "lowpass",
-      from: 900,
-      to: 500,
-      gain: 0.05,
-      decay: 0.05,
-    });
+    // it falls on the others
+    this.puff(at + 0.42, { from: 1300, to: 700, gain: 0.07, decay: 0.05 });
   }
 
   leap(at = this.now): void {
