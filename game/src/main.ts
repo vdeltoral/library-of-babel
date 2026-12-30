@@ -101,9 +101,11 @@ async function begin() {
         toast("Bookmark added");
       },
       turned: (page) => visit({ ...place, page }),
+      carry: () => game.carry(),
+      giveBack: () => game.giveBack(),
       closed: () => {
         game.putBack();
-        visit({ room: place.room });
+        visit({ room: addressOf(game.room) });
       },
     },
     sound
@@ -137,9 +139,23 @@ async function begin() {
       climb: (direction) => game.climb(direction),
       open: (wall) => game.openWall(wall),
       leave: () => game.leaveShelf(),
+      visit: (column, floor) => game.visit(column, floor),
+      read: () => {
+        const { carried } = game;
+        if (!carried) return;
+        const { room: from, mark, goal } = carried;
+        const page = goal?.page ?? 1;
+        visit({ room: addressOf(from), mark, page });
+        reader.open(from, mark, page, goal?.mark, true);
+      },
+      throwBook: () => void game.throwBook(),
+      burn: () => void game.burnBook(),
     },
     sound.muted
   );
+
+  const showRoom = (at: Room) =>
+    hud.setRoom(nameOf(at), game.around(), (column) => game.hasFire(column));
 
   const game: Game = new Game(
     stage,
@@ -148,7 +164,7 @@ async function begin() {
     {
       moved: (at) => {
         visit({ room: addressOf(at) });
-        hud.setRoom(nameOf(at));
+        showRoom(at);
       },
       offers: (offer) => hud.setOffer(offer),
       mode: (mode) => hud.setMode(mode),
@@ -158,8 +174,14 @@ async function begin() {
         const page = goal?.page ?? 1;
         visit({ room: place.room, mark, page });
         // the book leaves the shelf first
-        setTimeout(() => reader.open(game.room, mark, page, goal?.mark), 230);
+        setTimeout(
+          () => reader.open(game.room, mark, page, goal?.mark, false),
+          230
+        );
       },
+      carries: (book) => hud.setCarried(!!book),
+      far: (way) => hud.setFar(way),
+      looks: (yaw) => hud.look(yaw),
     },
     room
   );
@@ -169,7 +191,6 @@ async function begin() {
   resize();
   const goal = address && !lost ? goalOf(room, address) : undefined;
   game.place(room, goal);
-  hud.setRoom(nameOf(room));
 
   let last = performance.now();
   renderer.setAnimationLoop((now) => {

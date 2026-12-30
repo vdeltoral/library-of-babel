@@ -1,6 +1,6 @@
 /*
-  What happens: walking, stairs, falling to a far room, and looking at a wall
-  of books. The interface around it is in ui/.
+  What happens: walking, stairs, travelling to a far room, looking at a wall of
+  books, and carrying one away. The interface around it is in ui/.
 */
 
 import { ISO } from "./camera";
@@ -8,17 +8,31 @@ import {
   APOTHEM,
   CASES,
   CASE_APOTHEM,
+  CASE_DEPTH,
+  CASE_WIDTH,
   FLOOR_HEIGHT,
   HALL_HALF,
   LANDING,
   PITCH,
+  SHAFT_APOTHEM,
   SHAFT_RADIUS,
   STAIR_X,
   STAIR_Z,
   Vec2,
+  WALL_HEIGHT,
 } from "./layout";
 import { Input } from "./input";
-import { Goal, Room, roomAt, seedOf, Shelfmark } from "./library";
+import {
+  addressOf,
+  between,
+  Distance,
+  Goal,
+  Room,
+  roomAt,
+  seedOf,
+  Shelfmark,
+} from "./library";
+import { blaze } from "./render/hall";
 import { shared } from "./render/ink";
 import { SPINE_DEPTH } from "./render/books";
 import { bookIndex, ROOM_BOOKS } from "./shelves";
@@ -26,20 +40,68 @@ import { Sound } from "./sound";
 import { Stage } from "./stage";
 import { Floor } from "./walk";
 
-const TURN = Math.PI / 3;
-const HOME_YAW = Math.PI / 12;
-const WALK = 2.9;
-const RUN = 4.8;
+/**
+ * The four views: each looks straight at a bookcase, so that the hexagon looks
+ * regular, and in each the row of rooms runs from left to right.
+ */
+const VIEWS = [30, 150, 210, 330].map((degrees) => (degrees * Math.PI) / 180);
+const HOME_YAW = VIEWS[0];
+const WALK = 3.4;
+const RUN = 5.6;
 /** Metres per second at the end of a long fall. */
 const FALL = 15;
+const RISE = 13;
+/** Rooms and floors that are shown one by one on the way to a room. */
+const NEAR = 3;
 const HOLE = 13;
 const AHEAD = 1.3;
 const TAU = Math.PI * 2;
 
-export type Mode = "still" | "walk" | "climb" | "leap" | "fall" | "shelf";
+/**
+ * `led` walks without the player, `act` is a movement on the spot, `dark` is
+ * the closed circle in the middle of a long way.
+ */
+export type Mode =
+  | "still"
+  | "walk"
+  | "led"
+  | "climb"
+  | "leap"
+  | "fall"
+  | "rise"
+  | "dark"
+  | "act"
+  | "shelf";
 
 /** Things to do where the librarian stands. */
-export type Offer = { wall: number | null; stairs: boolean };
+export type Offer = {
+  wall: number | null;
+  stairs: boolean;
+  /** With a book in the arm: at the railing, and at a fire. */
+  rail: boolean;
+  fire: boolean;
+};
+
+const NOTHING: Offer = { wall: null, stairs: false, rail: false, fire: false };
+
+/** A book that was taken along. */
+export type Carried = { room: Room; mark: Shelfmark; goal: Goal | null };
+
+type Flight = {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  t: number;
+};
+type Tween = {
+  t: number;
+  time: number;
+  step: (t: number) => void;
+  done: () => void;
+};
 
 type Base = { room: Room; column: number; floor: number };
 type P3 = [number, number, number];
@@ -60,6 +122,11 @@ export type Watcher = {
   /** A book is pointed at, or none. */
   pointed(mark: Shelfmark | null): void;
   take(mark: Shelfmark): void;
+  carries(book: Carried | null): void;
+  /** On the way to a room that is too far to show; then nothing. */
+  far(distance: Distance | null): void;
+  /** The view has turned. */
+  looks(yaw: number): void;
 };
 
 const smooth = (t: number) => t * t * (3 - 2 * t);
@@ -82,15 +149,25 @@ export class Game {
   private zoom = 1;
   private path: Vec2[] = [];
   private arrive: (() => void) | null = null;
-  private offer: Offer = { wall: null, stairs: false };
+  private offer: Offer = NOTHING;
   private stuck = 0;
 
   /** A way through the air: stairs, or a leap over the railing. */
   private track: P3[] = [];
   private trackAt = 0;
   private trackDone: () => void = () => undefined;
-  private fallSpeed = 0;
   private landing: { from: Vec2; to: Vec2; wall: number } | null = null;
+  /** From the rope to the floor. */
+  private hop: { from: P3; to: Vec2; t: number } | null = null;
+  private busy = false;
+  private hurry = false;
+  private tweens: Tween[] = [];
+
+  carried: Carried | null = null;
+  private flight: Flight | null = null;
+  /** The hook on its way up. */
+  private hook: (Vec2 & { y: number }) | null = null;
+  private burning: { x: number; size: number } | null = null;
   private landed: () => void = () => undefined;
 
   private wall = 0;
@@ -129,7 +206,6 @@ export class Game {
     const target = this.home();
     stage.view.target.set(target.x, target.y, target.z);
     stage.view.yaw = this.yaw;
-    this.refresh();
   }
 
   // ---- rooms
@@ -151,8 +227,46 @@ export class Game {
       )
     );
     this.seek();
-    if (this.mode !== "fall" && this.mode !== "leap")
+    this.leaveGap();
+    if (!["fall", "leap", "rise", "dark"].includes(this.mode))
       this.watcher.moved(this.room);
+  }
+
+  /** This room and the ones next to it, for the map. */
+  around(): { room: Room; column: number; floor: number }[] {
+    return [
+      [0, 0],
+      [0, -1],
+      [-1, 0],
+      [1, 0],
+      [0, 1],
+    ].map(([column, floor]) => ({
+      room: this.roomOf(this.column + column, this.floor + floor),
+      column,
+      floor,
+    }));
+  }
+
+  /** Whether the hallway east of a room of this floor has a fireplace. */
+  hasFire(column: number): boolean {
+    return this.stage.cells.at(this.column + column, this.floor).decor.fire;
+  }
+
+  /** Where a book was taken away, the shelf has a gap. */
+  private leaveGap(): void {
+    const { cells, books } = this.stage;
+    books.gone.value = -1;
+    if (!this.carried) return;
+    const { room, mark } = this.carried;
+    const address = addressOf(room);
+    for (let f = -1; f <= 1; f++)
+      for (let c = -1; c <= 1; c++) {
+        const [column, floor] = [this.column + c, this.floor + f];
+        if (addressOf(this.roomOf(column, floor)) === address)
+          books.gone.value =
+            cells.slotOf(column, floor) * ROOM_BOOKS +
+            bookIndex(mark.wall, mark.shelf, mark.book);
+      }
   }
 
   /** Move the origin of the world to another cell. */
@@ -168,6 +282,12 @@ export class Game {
     view.target.y += dy;
     this.path = this.path.map(({ x, z }) => ({ x: x + dx, z }));
     this.track = this.track.map(([x, y, z]) => [x + dx, y + dy, z]);
+    for (const thing of [this.flight, this.hook]) {
+      if (!thing) continue;
+      thing.x += dx;
+      thing.y += dy;
+    }
+    if (this.burning) this.burning.x += dx;
     this.refresh();
   }
 
@@ -206,6 +326,45 @@ export class Game {
     if (this.mode === "still") this.setMode("walk");
   }
 
+  // ---- time
+
+  /** Call `step` with 0 to 1 for some seconds of the game. */
+  private tween(time: number, step: (t: number) => void = () => undefined) {
+    return new Promise<void>((done) =>
+      this.tweens.push({ t: 0, time, step, done })
+    );
+  }
+
+  private advance(dt: number): void {
+    const running = this.tweens;
+    this.tweens = [];
+    for (const tween of running) {
+      tween.t = Math.min(1, tween.t + dt / tween.time);
+      tween.step(tween.t);
+      if (tween.t < 1) this.tweens.push(tween);
+      else tween.done();
+    }
+  }
+
+  /** The black circle of old films closes, waits a moment, and shuts. */
+  private async closeCircle(): Promise<void> {
+    await this.circle(1, 0.13, 0.6);
+    await this.tween(0.22);
+    await this.circle(0.13, 0, 0.16);
+  }
+
+  private async openCircle(): Promise<void> {
+    await this.circle(0, 0.13, 0.2);
+    await this.tween(0.16);
+    await this.circle(0.13, 1, 0.65);
+  }
+
+  private circle(from: number, to: number, time: number): Promise<void> {
+    return this.tween(time, (t) => {
+      this.stage.film = lerp(from, to, smooth(t));
+    });
+  }
+
   /** Stand somewhere at once: in the hexagon, or in front of a book. */
   place(room: Room, goal?: Goal): void {
     this.base = { room, column: 0, floor: 0 };
@@ -213,6 +372,7 @@ export class Game {
     this.column = 0;
     this.floor = 0;
     this.goal = goal ? { goal, column: 0, floor: 0 } : null;
+    this.flight = this.hook = this.burning = null;
     this.stage.cells.reset((c, f) => seedOf(this.roomOf(c, f)));
     this.refresh();
     const at = goal ? this.before(goal) : { x: -0.9, z: 3.35 };
@@ -255,7 +415,10 @@ export class Game {
   private walk(dt: number): void {
     const { librarian, view } = this.stage;
     const { at, heading } = librarian;
-    const [ix, iy] = this.input.direction(view.project(at.x, at.y + 0.5, at.z));
+    const led = this.mode === "led";
+    const [ix, iy] = led
+      ? [0, 0]
+      : this.input.direction(view.project(at.x, at.y + 0.5, at.z));
     const right = shared.uRight.value;
     const toward = shared.uToward.value;
     let vx = 0;
@@ -282,13 +445,13 @@ export class Game {
           const { arrive } = this;
           this.arrive = null;
           arrive?.();
-          if (this.mode !== "walk") return;
+          if (this.mode !== "walk" && this.mode !== "led") return;
         }
       } else {
         const ease = this.path.length > 1 ? 1 : Math.min(1, d / 0.3 + 0.25);
         vx = (dx / d) * ease;
         vz = (dz / d) * ease;
-        top = WALK * 1.15;
+        top = this.hurry ? RUN : WALK * 1.25;
       }
     }
 
@@ -316,13 +479,19 @@ export class Game {
       librarian.speed = Math.min(librarian.speed, moved / dt + 0.4);
       if (this.path.length && moved < 0.2 * wanted * dt) {
         this.stuck += dt;
-        if (this.stuck > 0.4) this.stop();
+        if (this.stuck > 0.4) {
+          const { arrive } = this;
+          this.stop();
+          // whoever leads the way must not wait for ever
+          if (led) arrive?.();
+        }
       } else this.stuck = 0;
     }
 
     if (at.x > 8.6) this.rebase(1, 0);
     else if (at.x < 8.6 - PITCH - 0.6) this.rebase(-1, 0);
 
+    if (led) return;
     if (at.z < -HALL_HALF - 0.42 && Math.abs(at.x - STAIR_X) < 1) {
       const side = at.x - STAIR_X;
       if (Math.abs(side) > 0.2 && wanted > 0.01) {
@@ -352,10 +521,41 @@ export class Game {
       });
     const stairs =
       Math.abs(at.x - STAIR_X) < 1.5 && Math.abs(at.z) < HALL_HALF + 1;
-    if (wall !== this.offer.wall || stairs !== this.offer.stairs) {
-      this.offer = { wall, stairs };
+    const out = Math.max(
+      Math.abs(at.x),
+      ...CASES.map(({ normal }) => -(normal.x * at.x + normal.z * at.z))
+    );
+    const rail = !!this.carried && out - SHAFT_APOTHEM < 1.15;
+    const fire = !!this.carried && this.hearth() !== null;
+    const { offer } = this;
+    if (
+      wall !== offer.wall ||
+      stairs !== offer.stairs ||
+      rail !== offer.rail ||
+      fire !== offer.fire
+    ) {
+      this.offer = { wall, stairs, rail, fire };
       this.watcher.offers(this.offer);
     }
+  }
+
+  /** The middle of a fireplace close by, along the row of rooms. */
+  private hearth(): number | null {
+    const { at } = this.stage.librarian;
+    if (Math.abs(at.z) > HALL_HALF) return null;
+    for (const c of [0, -1]) {
+      const x = STAIR_X + c * PITCH;
+      if (Math.abs(at.x - x) < 1.9 && this.hasFire(c)) return x;
+    }
+    return null;
+  }
+
+  /** Walk to the next room of the row, or take the stairs. */
+  visit(column: number, floor: number): void {
+    if (this.mode === "shelf") this.leaveShelf();
+    if (this.mode !== "walk") return;
+    if (floor) this.climb(floor > 0 ? 1 : -1);
+    else this.walkTo({ x: column * (PITCH - 3.6), z: 0 });
   }
 
   // ---- between floors
@@ -416,7 +616,7 @@ export class Game {
   }
 
   private clearOffer(): void {
-    this.offer = { wall: null, stairs: false };
+    this.offer = NOTHING;
     this.watcher.offers(this.offer);
   }
 
@@ -460,57 +660,144 @@ export class Game {
   }
 
   /**
-   * Go to a room far away: over the railing and down the shaft until it is
-   * known where to land.
+   * Go to another room. A near one is reached step by step. On the way to a far
+   * one the picture closes, and opens again where the way ends.
    */
   async travel(find: Promise<Room>): Promise<void> {
-    if (this.mode === "shelf") this.leaveShelf();
-    this.stop();
-    this.clearOffer();
-    if (this.calm.matches) return this.fade(find);
-
-    const { librarian } = this.stage;
-    let failed: unknown;
-    const found = find.then(
-      (room) => room,
-      (e) => {
-        failed = e;
-        return null;
-      }
-    );
-    await this.toRailing();
-    this.setMode("leap");
-    const { at } = librarian;
-    const from = { x: at.x, z: at.z };
-    this.sound.leap();
-    await new Promise<void>((done) => {
-      const d = Math.hypot(at.x, at.z) || 1;
-      librarian.heading.x = -at.x / d;
-      librarian.heading.z = -at.z / d;
-      this.leap = { from, t: 0, done };
-    });
-    this.rebase(0, -1);
-    this.goal = null;
-    this.setMode("fall");
-    this.sound.wind(true);
-
-    const room = await found;
-    // a bad answer still needs a floor to land on
-    const goal = room?.origin.goal;
-    this.next = {
-      room: room ?? this.roomOf(this.column, this.floor - 3),
-      column: this.column,
-      floor: this.floor - 3,
-    };
-    this.goal = goal
-      ? { goal, column: this.next.column, floor: this.next.floor }
-      : null;
-    this.landing = null;
-    await new Promise<void>((done) => (this.landed = done));
-    if (!room) throw failed;
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      if (this.mode === "shelf") this.leaveShelf();
+      while (this.mode === "climb" || this.mode === "act")
+        await this.tween(0.05);
+      this.stop();
+      this.clearOffer();
+      await (this.calm.matches ? this.fade(find) : this.journey(find));
+    } finally {
+      this.busy = false;
+      this.hurry = false;
+      if (this.mode === "led") this.setMode("walk");
+    }
+    this.look();
   }
 
-  private leap: { from: Vec2; t: number; done: () => void } | null = null;
+  private async journey(find: Promise<Room>): Promise<void> {
+    this.setMode("led");
+    this.hurry = true;
+    const railing = this.toRailing();
+    railing.catch(() => undefined);
+    const room = await find;
+    const goal = room.origin.goal;
+    const way = between(this.room, room);
+    const { steps } = way;
+
+    if (steps && !steps.floors && Math.abs(steps.columns) <= NEAR) {
+      this.seekAt(goal, steps.columns, 0);
+      await this.runTo(steps.columns);
+      return this.reach(goal);
+    }
+    if (steps && !steps.floors) {
+      // along the row, out of the picture
+      void this.runTo(Math.sign(steps.columns) * 2);
+      await this.tween(0.5);
+      await this.closeCircle();
+      await this.scurry(way);
+      this.place(room, goal);
+      this.face(goal, true);
+      this.setMode("led");
+      return this.openCircle();
+    }
+
+    await railing;
+    const { columns, floors } = steps ?? { columns: 0, floors: 0 };
+    const near = steps && Math.abs(columns) <= NEAR && Math.abs(floors) <= NEAR;
+    if (near) {
+      this.seekAt(goal, columns, floors);
+      const floor = this.floor + floors;
+      this.next = {
+        room: this.roomOf(this.column, floor),
+        column: this.column,
+        floor,
+      };
+      const landed = this.untilLanded();
+      await (way.up ? this.throwHook() : this.jump());
+      await landed;
+      this.setMode("led");
+      await this.runTo(columns);
+      return columns ? this.reach(goal) : undefined;
+    }
+
+    this.goal = null;
+    await (way.up ? this.throwHook() : this.jump());
+    await this.tween(way.up ? 0.9 : 0.7);
+    await this.closeCircle();
+    await this.scurry(way);
+    this.place(room, goal);
+    // one more floor to go
+    this.floor = way.up ? -1 : 1;
+    this.next = { room, column: 0, floor: 0 };
+    this.refresh();
+    const { librarian, view } = this.stage;
+    librarian.at.set(0, way.up ? 0.2 : FLOOR_HEIGHT - 0.1, 0);
+    librarian.mood = way.up ? "hang" : "fall";
+    this.airSpeed = 5;
+    this.face(goal, true);
+    const landed = this.untilLanded();
+    this.setMode(way.up ? "rise" : "fall");
+    const target = this.home();
+    view.target.set(target.x, target.y, target.z);
+    void this.openCircle();
+    await landed;
+  }
+
+  private untilLanded(): Promise<void> {
+    return new Promise<void>((done) => (this.landed = done));
+  }
+
+  private seekAt(goal: Goal | undefined, column: number, floor: number): void {
+    this.goal = goal
+      ? { goal, column: this.column + column, floor: this.floor + floor }
+      : null;
+    this.seek();
+  }
+
+  /** Walk without the player. */
+  private lead(to: Vec2): Promise<void> {
+    return new Promise((done) => {
+      if (!this.walkTo(to, done)) done();
+    });
+  }
+
+  private async runTo(columns: number): Promise<void> {
+    const way = Math.sign(columns);
+    for (let i = 0; i < Math.abs(columns); i++)
+      await this.lead({ x: way * (PITCH - 3.6), z: 0 });
+  }
+
+  /** The last steps, to the book that was looked for. */
+  private async reach(goal: Goal | undefined): Promise<void> {
+    if (!goal) return;
+    this.face(goal);
+    await this.lead(this.before(goal));
+    const { normal } = CASES[goal.wall - 1];
+    const { heading } = this.stage.librarian;
+    heading.x = -normal.x;
+    heading.z = -normal.z;
+  }
+
+  /** Feet running in the dark, for a way that nobody could watch to its end. */
+  private async scurry(way: Distance): Promise<void> {
+    this.setMode("dark");
+    this.sound.wind(false);
+    this.watcher.far(way);
+    for (let i = 0; i < 13; i++) {
+      this.sound.step();
+      if (i === 5) this.sound.creak();
+      await this.tween(0.165 + 0.02 * Math.sin(i * 2.7));
+    }
+    this.watcher.far(null);
+    await this.tween(0.15);
+  }
 
   private async toRailing(): Promise<void> {
     const { at } = this.stage.librarian;
@@ -520,18 +807,82 @@ export class Game {
         : at.x > 0
         ? 0
         : Math.PI;
-    const r = SHAFT_RADIUS + 0.55;
-    if (Math.hypot(at.x, at.z) < r + 1.2) return;
-    await new Promise<void>((done) => {
-      const spot = this.ground.nearest(
-        { x: Math.cos(angle) * r, z: Math.sin(angle) * r },
-        1.5
-      );
-      if (!spot || !this.walkTo(spot, done)) done();
-      // never wait for someone who is stuck
-      setTimeout(done, 5000);
+    const r = SHAFT_RADIUS + 0.45;
+    if (Math.hypot(at.x, at.z) < r + 0.5) return;
+    const to = { x: Math.cos(angle) * r, z: Math.sin(angle) * r };
+    await this.lead(this.ground.nearest(to, 1.5) ?? to);
+  }
+
+  /** Turn to the shaft. */
+  private faceShaft(): void {
+    const { at, heading } = this.stage.librarian;
+    const d = Math.hypot(at.x, at.z) || 1;
+    heading.x = -at.x / d;
+    heading.z = -at.z / d;
+    this.stage.librarian.speed = 0;
+  }
+
+  /** Over the railing and down. */
+  private async jump(): Promise<void> {
+    const { librarian } = this.stage;
+    const { at } = librarian;
+    this.setMode("leap");
+    this.faceShaft();
+    this.sound.leap();
+    const from = { x: at.x, z: at.z };
+    await this.tween(0.62, (t) => {
+      at.x = lerp(from.x, 0, t);
+      at.z = lerp(from.z, 0, t);
+      at.y = 4 * 1.25 * t * (1 - t);
+      librarian.mood = t > 0.15 ? "fall" : "walk";
+      librarian.speed = 0;
     });
-    this.stop();
+    this.rebase(0, -1);
+    this.airSpeed = 3.5;
+    this.setMode("fall");
+    this.sound.wind(true);
+  }
+
+  /** A hook on a rope, thrown at a railing far above, and up. */
+  private async throwHook(): Promise<void> {
+    const { librarian } = this.stage;
+    const { at } = librarian;
+    this.setMode("act");
+    this.faceShaft();
+    librarian.toss = "hook";
+    librarian.mood = "throw";
+    this.sound.swing();
+    let thrown = false;
+    await this.tween(0.8, (t) => {
+      librarian.act = t;
+      if (t < 0.5) return;
+      if (!thrown) {
+        thrown = true;
+        librarian.toss = null;
+        this.sound.swing();
+      }
+      const k = (t - 0.5) / 0.5;
+      this.hook = {
+        x: lerp(at.x * 0.8, 0, k),
+        y: lerp(1.8, 11, k),
+        z: lerp(at.z * 0.8, 0, k),
+      };
+    });
+    this.sound.clank();
+    await this.tween(0.22);
+    this.setMode("leap");
+    this.sound.leap();
+    librarian.mood = "hang";
+    const from = { x: at.x, z: at.z };
+    await this.tween(0.5, (t) => {
+      const k = smooth(t);
+      at.x = lerp(from.x, 0, k);
+      at.z = lerp(from.z, 0, k);
+      at.y = 0.9 * k + 0.5 * Math.sin(Math.PI * k);
+    });
+    this.airSpeed = 1;
+    this.setMode("rise");
+    this.sound.wind(true);
   }
 
   private async fade(find: Promise<Room>): Promise<void> {
@@ -553,43 +904,55 @@ export class Game {
     }
   }
 
+  private airSpeed = 0;
+
   private fly(dt: number): void {
     const { librarian } = this.stage;
     const { at } = librarian;
-    if (this.mode === "leap") {
-      if (!this.leap) return;
-      const { from, done } = this.leap;
-      this.leap.t += dt / 0.62;
-      const t = Math.min(1, this.leap.t);
-      at.x = lerp(from.x, 0, t);
-      at.z = lerp(from.z, 0, t);
-      at.y = 4 * 1.25 * t * (1 - t);
-      librarian.mood = t > 0.15 ? "fall" : "walk";
-      librarian.speed = 0;
-      if (t >= 1) {
-        this.leap = null;
-        this.fallSpeed = 3.5;
-        done();
+    const goal = this.goal?.goal;
+    const left = this.next ? Math.abs(this.floor - this.next.floor) : 9;
+    const spot = () => {
+      const to = goal ? this.before(goal) : { x: -0.9, z: 3.35 };
+      return this.ground.nearest(to) ?? to;
+    };
+    librarian.speed = 0;
+
+    if (this.mode === "rise") {
+      if (this.hop) {
+        const { from, to } = this.hop;
+        const t = (this.hop.t = Math.min(1, this.hop.t + dt / 0.55));
+        at.set(
+          lerp(from[0], to.x, t),
+          lerp(from[1], 0, t) + 2.4 * t * (1 - t),
+          lerp(from[2], to.z, t)
+        );
+        if (t >= 1) this.land();
+        return;
       }
+      const top = left === 0 ? 4 : left === 1 ? 8 : RISE;
+      this.airSpeed += clamp(top - this.airSpeed, -30 * dt, 16 * dt);
+      at.y += this.airSpeed * dt;
+      this.sound.windSpeed((this.airSpeed / RISE) * 0.8);
+      if (left === 0 && at.y >= 0.8) {
+        this.hop = { from: [at.x, at.y, at.z], to: spot(), t: 0 };
+        this.landing = { from: at, to: this.hop.to, wall: goal?.wall ?? 0 };
+        this.hook = null;
+        librarian.mood = "fall";
+      } else if (at.y >= FLOOR_HEIGHT) this.rebase(0, 1);
       return;
     }
 
-    const last = this.next && this.floor === this.next.floor;
-    if (last && !this.landing) {
-      const goal = this.goal?.goal;
-      const spot = goal ? this.before(goal) : { x: -0.9, z: 3.35 };
+    if (left === 0 && !this.landing)
       this.landing = {
         from: { x: at.x, z: at.z },
-        to: this.ground.nearest(spot) ?? spot,
+        to: spot(),
         wall: goal ? goal.wall : 0,
       };
-    }
     // the coat opens like a parachute over the last floors
-    const near = this.next ? this.floor - this.next.floor : 9;
-    const top = near <= 0 ? 4.2 : near === 1 ? 9 : FALL;
-    this.fallSpeed += clamp(top - this.fallSpeed, -30 * dt, 20 * dt);
-    at.y -= this.fallSpeed * dt;
-    this.sound.windSpeed(this.fallSpeed / FALL);
+    const top = left === 0 ? 4.2 : left === 1 ? 9 : FALL;
+    this.airSpeed += clamp(top - this.airSpeed, -30 * dt, 20 * dt);
+    at.y -= this.airSpeed * dt;
+    this.sound.windSpeed(this.airSpeed / FALL);
 
     if (this.landing) {
       const { from, to } = this.landing;
@@ -611,23 +974,13 @@ export class Game {
     librarian.heading.z = -facing.z;
     if (this.next) this.base = this.next;
     this.next = null;
-    this.landing = null;
+    this.landing = this.hop = null;
+    this.hook = null;
     this.sound.wind(false);
     this.sound.thud();
-    if (wall) {
-      // turn until the bookcase can be seen
-      const { normal } = CASES[wall - 1];
-      for (let i = 0; i < 6; i++) {
-        const yaw = this.yaw + (i % 2 ? -1 : 1) * Math.ceil(i / 2) * TURN;
-        if (normal.x * Math.sin(yaw) + normal.z * Math.cos(yaw) > 0.45) {
-          this.yaw = yaw;
-          break;
-        }
-      }
-    }
+    if (this.goal) this.face(this.goal.goal);
     this.setMode("walk");
     this.watcher.moved(this.room);
-    this.look();
     const { landed } = this;
     this.landed = () => undefined;
     landed();
@@ -636,7 +989,19 @@ export class Game {
   // ---- the camera
 
   turn(steps: 1 | -1): void {
-    if (this.mode !== "shelf") this.yaw += steps * TURN;
+    if (this.mode === "shelf") return;
+    const now = VIEWS.findIndex(
+      (view) => Math.abs(nearTurn(this.yaw, view) - this.yaw) < 0.1
+    );
+    this.yaw = nearTurn(this.yaw, VIEWS[(now + steps + 4) % 4]);
+  }
+
+  /** Turn to the view that shows a book's wall. */
+  private face(goal: Goal | undefined, now = false): void {
+    if (!goal) return;
+    const { normal } = CASES[goal.wall - 1];
+    this.yaw = nearTurn(this.yaw, Math.atan2(normal.x, normal.z));
+    if (now) this.eye.yaw = this.yaw;
   }
 
   private zoomBy(factor: number): void {
@@ -675,7 +1040,11 @@ export class Game {
       pitch: ISO,
       scale: this.roomScale,
       x: at.x - Math.sin(this.yaw) * ahead,
-      y: at.y + 0.75,
+      // a low window has the map at the feet
+      y:
+        at.y +
+        0.75 -
+        (height < 480 ? 48 : clamp(355 - height / 2, 0, 60)) / this.roomScale,
       z: at.z - Math.cos(this.yaw) * ahead,
     };
   }
@@ -697,7 +1066,7 @@ export class Game {
   private film(dt: number): void {
     const { view } = this.stage;
     const home = this.home();
-    const speed = this.mode === "fall" ? 14 : 6;
+    const speed = this.mode === "fall" || this.mode === "rise" ? 14 : 6;
     const k = 1 - Math.exp(-dt * speed);
     // the usual view, followed smoothly even while a wall is open
     this.eye.yaw += (home.yaw - this.eye.yaw) * (1 - Math.exp(-dt * 7));
@@ -709,6 +1078,11 @@ export class Game {
       this.eye.x = view.target.x;
       this.eye.y = view.target.y;
       this.eye.z = view.target.z;
+    }
+
+    if (!(Math.abs(this.eye.yaw - this.seen) < 0.002)) {
+      this.seen = this.eye.yaw;
+      this.watcher.looks(this.seen);
     }
 
     const goal = this.opening;
@@ -739,6 +1113,7 @@ export class Game {
     }
   }
 
+  private seen = NaN;
   private readonly eye: Pose = {
     yaw: HOME_YAW,
     pitch: ISO,
@@ -873,6 +1248,8 @@ export class Game {
   /** Take the pointed book from the shelf. */
   take(mark: Shelfmark | null = this.pointedAt): void {
     if (!mark || this.mode !== "shelf" || this.taken) return;
+    // the gap that the book in the arm has left
+    if (this.isCarried(this.room, mark)) return this.giveBack();
     this.point(mark);
     this.taken = mark;
     this.sound.slide();
@@ -905,6 +1282,192 @@ export class Game {
     if (!this.taken) return;
     this.taken = null;
     this.sound.slide();
+  }
+
+  // ---- a book in the arm
+
+  /** Take the open book along. Another one goes back to its shelf. */
+  carry(): void {
+    if (!this.taken) return;
+    this.setCarried({
+      room: this.room,
+      mark: this.taken,
+      goal: this.goalAt(this.taken),
+    });
+    this.taken = null;
+    this.pullOut = 0;
+    this.leaveShelf();
+  }
+
+  isCarried(room: Room, mark: Shelfmark): boolean {
+    const { carried } = this;
+    return (
+      !!carried &&
+      addressOf(carried.room) === addressOf(room) &&
+      carried.mark.wall === mark.wall &&
+      carried.mark.shelf === mark.shelf &&
+      carried.mark.book === mark.book
+    );
+  }
+
+  /** The book is on its shelf again: no book is ever lost here. */
+  private setCarried(book: Carried | null): void {
+    this.carried = book;
+    this.stage.librarian.carrying = !!book;
+    this.leaveGap();
+    this.watcher.carries(book);
+  }
+
+  giveBack(): void {
+    this.setCarried(null);
+    this.sound.slide();
+    if (this.mode === "walk") this.look();
+  }
+
+  /** The arm swings; `release` is called when it is over the railing. */
+  private async swing(release: () => void): Promise<void> {
+    const { librarian } = this.stage;
+    librarian.toss = "book";
+    librarian.mood = "throw";
+    this.sound.swing();
+    let done = false;
+    await this.tween(0.85, (t) => {
+      librarian.act = t;
+      if (t < 0.5 || done) return;
+      done = true;
+      librarian.toss = null;
+      this.setCarried(null);
+      release();
+    });
+    librarian.mood = "walk";
+    librarian.act = 0;
+  }
+
+  /** Over the railing with it. */
+  async throwBook(): Promise<void> {
+    if (!this.carried || !this.offer.rail || this.mode !== "walk") return;
+    this.stop();
+    this.clearOffer();
+    this.setMode("act");
+    this.faceShaft();
+    const { at, heading } = this.stage.librarian;
+    await this.swing(() => {
+      const d = Math.hypot(at.x, at.z);
+      this.flight = {
+        x: at.x + heading.x * 0.5,
+        y: 1.75,
+        z: at.z + heading.z * 0.5,
+        vx: heading.x * d * 1.15,
+        vy: 2.9,
+        vz: heading.z * d * 1.15,
+        t: 0,
+      };
+      this.sound.flutter(2.6);
+    });
+    this.setMode("walk");
+    this.look();
+  }
+
+  /** Into the fire with it. */
+  async burnBook(): Promise<void> {
+    const start = this.hearth();
+    if (!this.carried || start === null || this.mode !== "walk") return;
+    this.stop();
+    this.clearOffer();
+    // a view from the stairs shows the fireplace
+    if (Math.cos(this.yaw) > 0)
+      this.yaw = nearTurn(this.yaw, VIEWS[Math.sin(this.yaw) > 0 ? 1 : 2]);
+    this.setMode("led");
+    await this.lead({ x: start - 0.5, z: -0.1 });
+    this.setMode("act");
+    const { at, heading } = this.stage.librarian;
+    const x = this.hearth() ?? at.x;
+    const dx = x - at.x;
+    const dz = HALL_HALF - at.z;
+    const d = Math.hypot(dx, dz);
+    heading.x = dx / d;
+    heading.z = dz / d;
+    this.stage.librarian.speed = 0;
+    await this.tween(0.25);
+    await this.swing(() => {
+      const from: P3 = [at.x + heading.x * 0.5, 1.6, at.z + heading.z * 0.5];
+      void this.tween(0.42, (t) => {
+        this.flight = {
+          x: lerp(from[0], x, t),
+          y: lerp(from[1], 0.4, t) + 1.6 * t * (1 - t),
+          z: lerp(from[2], HALL_HALF - 0.14, t),
+          vx: 0,
+          vy: 0,
+          vz: 0,
+          t: t * 0.4,
+        };
+      }).then(() => this.ignite(x));
+    });
+    await this.tween(1.1);
+    this.setMode("walk");
+    this.look();
+  }
+
+  private async ignite(x: number): Promise<void> {
+    this.flight = null;
+    this.burning = { x, size: 1 };
+    this.sound.burn();
+    await this.tween(0.25, (t) => (blaze.value = lerp(1, 1.75, t)));
+    await this.tween(2.4, (t) => {
+      blaze.value = 1.75 + 0.12 * Math.sin(t * 40);
+    });
+    await this.tween(0.9, (t) => {
+      blaze.value = lerp(1.75, 1, smooth(t));
+      if (this.burning) this.burning.size = 1 - smooth(t);
+    });
+    this.burning = null;
+  }
+
+  /** What is in the air, and what burns. */
+  private toss(dt: number): void {
+    const { librarian } = this.stage;
+    const { flight, burning, hook } = this;
+    librarian.sprites = [];
+    if (flight) {
+      flight.t += dt;
+      if (flight.vy) {
+        flight.vy = Math.max(-7.5, flight.vy - 8 * dt);
+        const drag = Math.exp(-0.9 * dt);
+        flight.vx *= drag;
+        flight.vz *= drag;
+        flight.x += flight.vx * dt;
+        flight.y += flight.vy * dt;
+        flight.z += flight.vz * dt;
+      }
+      const frames = ["fly0", "fly1", "fly2", "fly1"] as const;
+      librarian.sprites.push({
+        part: frames[Math.floor(flight.t * 11) % 4],
+        at: flight,
+        // lost in the dark of the shaft
+        height: 0.5 * clamp((flight.y + 9) / 5, 0, 1),
+        angle: 0.35 * Math.sin(flight.t * 5.5),
+      });
+      if (flight.y < -9) this.flight = null;
+    }
+    if (burning)
+      librarian.sprites.push({
+        part: "burning",
+        at: { x: burning.x, y: 0.24, z: HALL_HALF - 0.16 },
+        height: 0.4 * burning.size,
+        pin: [0.5, 0],
+      });
+    // out of sight, the hook stays that far above
+    if (hook) {
+      if (this.mode === "rise" || this.mode === "leap")
+        hook.y = librarian.at.y + 11;
+      librarian.sprites.push({
+        part: "hook",
+        at: hook,
+        height: 0.55,
+        pin: [0.5, 0.1],
+      });
+    }
+    librarian.rope = hook;
   }
 
   private browse(dx: number, dy: number): void {
@@ -965,6 +1528,7 @@ export class Game {
     } else books.picked.set(-1, 0, 0, 0);
 
     if (this.goal) books.sought.y = 0.55 + 0.35 * Math.sin(this.time * 3.2);
+    this.gild();
     if (this.open > 0 && this.wall) {
       const { centre, right, normal } = CASES[this.wall - 1];
       const light = shared.uLantern.value;
@@ -975,6 +1539,59 @@ export class Game {
       light.z = lerp(light.z, centre.z + right.z * along + normal.z * 1.25, t);
       light.w = lerp(light.w, 1.35, t);
     }
+  }
+
+  /** Golden borders around what was looked for and what is pointed at. */
+  private gild(): void {
+    const { cells, gold } = this.stage;
+    const pulse = 0.86 + 0.14 * Math.sin(this.time * 3.2);
+    const { pointedAt } = this;
+    const sought = this.goal && this.roomOf(this.goal.column, this.goal.floor);
+    const goal =
+      sought && this.goal && this.isCarried(sought, this.goal.goal)
+        ? null
+        : this.goal;
+    const c = goal ? goal.column - this.column : 9;
+    const f = goal ? goal.floor - this.floor : 9;
+    const around = (
+      { wall, shelf, book }: Shelfmark,
+      column: number,
+      floor: number
+    ): [number, number, number, number] => {
+      const { boxes } = cells.at(this.column + column, this.floor + floor).room;
+      const { left, bottom, right, top } = boxes[bookIndex(wall, shelf, book)];
+      return [left, bottom, right, top];
+    };
+    const same = (a: Shelfmark | null, b: Shelfmark | null) =>
+      !!a &&
+      !!b &&
+      a.wall === b.wall &&
+      a.shelf === b.shelf &&
+      a.book === b.book;
+
+    const chosen = goal && !c && !f && same(goal.goal, pointedAt);
+    gold.wall.hide();
+    gold.book.hide();
+    if (goal && Math.abs(c) <= 1 && Math.abs(f) <= 1) {
+      const { wall } = goal.goal;
+      const [x, y] = [c * PITCH, f * FLOOR_HEIGHT];
+      const w = CASE_WIDTH / 2 + 0.04;
+      const box = [-w, 0.02, w, WALL_HEIGHT + 0.12] as const;
+      gold.wall.show(wall, x, y, [...box], CASE_DEPTH + 0.03, pulse);
+      const out = SPINE_DEPTH + (chosen ? this.pull * 0.075 : 0) + 0.004;
+      if (!chosen || this.pullOut < 0.5)
+        gold.book.show(wall, x, y, around(goal.goal, c, f), out, pulse);
+    }
+    if (pointedAt && !chosen && this.pullOut < 0.5)
+      gold.pointed.show(
+        pointedAt.wall,
+        0,
+        0,
+        around(pointedAt, 0, 0),
+        SPINE_DEPTH + this.pull * 0.075 + 0.004,
+        this.pull
+      );
+    else gold.pointed.hide();
   }
 
   // ---- input
@@ -1004,10 +1621,12 @@ export class Game {
       if (this.mode === "walk" && this.offer.wall)
         this.openWall(this.offer.wall);
     } else if (code === "PageUp" || code === "KeyR") {
-      if (this.offer.stairs) this.climb(1);
+      this.climb(1);
     } else if (code === "PageDown" || code === "KeyF") {
-      if (this.offer.stairs) this.climb(-1);
-    } else return false;
+      this.climb(-1);
+    } else if (code === "KeyT") void this.throwBook();
+    else if (code === "KeyB") void this.burnBook();
+    else return false;
     return true;
   }
 
@@ -1078,22 +1697,22 @@ export class Game {
   update(seconds: number): void {
     const dt = Math.min(seconds, 0.05);
     this.time += dt;
-    const { librarian, cells, view } = this.stage;
+    const { librarian, reflection, cells, view } = this.stage;
     const { at } = librarian;
 
-    if (this.mode === "walk") this.walk(dt);
-    else if (this.mode === "climb") this.ride(dt, 2.5);
-    else if (this.mode === "leap" || this.mode === "fall") this.fly(dt);
+    this.advance(dt);
+    if (this.mode === "walk" || this.mode === "led") this.walk(dt);
+    else if (this.mode === "climb") this.ride(dt, 3);
+    else if (this.mode === "fall" || this.mode === "rise") this.fly(dt);
     else librarian.speed = 0;
+    this.toss(dt);
 
     this.film(dt);
     view.fold(dt);
     view.apply();
 
     // between two floors the upper one is torn open around the librarian
-    const between =
-      this.mode === "fall" || (this.mode === "climb" && at.y > 0.0001);
-    if (this.mode === "climb" || between) {
+    if (["climb", "fall", "rise"].includes(this.mode)) {
       const t = clamp(at.y / FLOOR_HEIGHT, 0, 1);
       const toward = shared.uToward.value;
       const reach = (FLOOR_HEIGHT - at.y) * shared.uSlope.value;
@@ -1118,15 +1737,20 @@ export class Game {
     }
 
     const cell = cells.at(this.column, this.floor);
-    librarian.light(
-      [0, 0, cell.phase, 1],
-      [
-        cells.lamp(cell, 0, this.time),
-        cells.lamp(cell, 1, this.time),
-        cells.lamp(cells.at(this.column + 1, this.floor), 0, this.time),
-      ]
-    );
+    for (const figure of [librarian, reflection])
+      figure.light(
+        [0, 0, cell.phase, 1],
+        [
+          cells.lamp(cell, 0, this.time),
+          cells.lamp(cell, 1, this.time),
+          cells.lamp(cells.at(this.column + 1, this.floor), 0, this.time),
+        ]
+      );
     librarian.update(dt);
+    reflection.reflect(
+      librarian,
+      (c) => !cells.at(this.column + c, this.floor).decor.fire
+    );
     this.shelve(dt);
     this.stage.iris +=
       (this.irisGoal - this.stage.iris) * (1 - Math.exp(-dt * 3.2));

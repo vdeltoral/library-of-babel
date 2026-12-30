@@ -4,7 +4,7 @@
 */
 
 import { COLUMNS } from "./cells";
-import { Decor, ladderFoot, Pose } from "./decor";
+import { Decor } from "./decor";
 import {
   ALCOVE_BACK,
   ALCOVE_HALF,
@@ -81,15 +81,9 @@ const FIXED: Solid[] = (() => {
 })();
 
 const furniture = ({ items }: Decor): Solid[] =>
-  items.flatMap((item) => {
-    if (item.pose === Pose.Leaning) {
-      const foot = ladderFoot(item);
-      return [line(foot.x, foot.z, item.x, item.z, 0.22)];
-    }
-    return item.radius > 0
-      ? [line(item.x, item.z, item.x, item.z, item.radius * 0.8)]
-      : [];
-  });
+  items
+    .filter(({ radius }) => radius > 0)
+    .map(({ x, z, radius }) => line(x, z, x, z, radius));
 
 const GRID = 0.2;
 const X0 = -PITCH - 6;

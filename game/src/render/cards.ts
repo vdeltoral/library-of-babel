@@ -25,10 +25,21 @@ const attributes = String.raw`
   out vec2 vUv;
   flat out float vGlow;
   flat out float vFade;
+  flat out float vVeil;
   const vec3 LAMP[2] = ${vec3s(LAMPS)};
   const vec3 RIGHT[4] = ${vec3s(CASES.map((wall) => wall.right))};
   const vec3 NORMAL[4] = ${vec3s(CASES.map((wall) => wall.normal))};
   const vec4 AWAY = vec4(2.0, 2.0, 2.0, 1.0);
+  uniform vec3 uFeet;
+
+  // what stands in front of the librarian lets them show through
+  float veil() {
+    vec3 off = iAt.xyz + vec3(iCell.xy, 0.0) - uFeet;
+    float near = dot(off, uToward);
+    float beside = abs(dot(off, uRight)) - iSize.x * 0.5;
+    return abs(off.y) < 1.0 ? smoothstep(0.0, 0.25, near)
+      * smoothstep(3.4, 2.6, near) * smoothstep(0.45, 0.15, beside) : 0.0;
+  }
 
   vec3 mothAt(float t) {
     vec3 lamp = LAMP[iKind.x < 1.5 ? 0 : 1];
@@ -77,6 +88,7 @@ const vertex =
     vGlow = pose > 2.5 ? 9.0 : iKind.x;
     vShade = shade;
     vFade = pose > 1.5 && pose < 2.5 ? 1.0 : 0.0;
+    vVeil = pose < 0.5 ? veil() : 0.0;
     vStroke = p + iKind.y * 9.0;
   }
 `;
@@ -86,6 +98,7 @@ const fragment = String.raw`
   in vec2 vUv;
   flat in float vGlow;
   flat in float vFade;
+  flat in float vVeil;
 
   void main() {
     vec4 drawn = texture(tProps, vUv);
@@ -102,7 +115,7 @@ const fragment = String.raw`
       else own = hot * (0.25 + 0.95 * (vGlow < 1.5 ? vLamps.x : vLamps.y));
       own *= vCell.w * 1.15;
     }
-    outColor = finish(ink(albedo, 1.0, own, ragged), cutout(drawn.a));
+    outColor = finish(ink(albedo, 1.0, own, ragged), cutout(drawn.a) * (1.0 - 0.6 * vVeil));
   }
 `;
 
@@ -147,6 +160,7 @@ const haloVertex =
     vec3 centre = iAt.xyz + vec3(0.0, high, 0.0) + uToward * 0.3;
     place(centre + uRight * disc.x * r + vec3(0.0, disc.y * r * uStretch, 0.0), iSize.w);
     if (iKind.x < 0.5 || iKind.w < 0.5 || iAt.w > 2.5) gl_Position = AWAY;
+    vVeil = veil();
     vUv = disc;
     vGlow = iKind.x;
     vShade = 1.0;
@@ -157,6 +171,7 @@ const haloVertex =
 const haloFragment = String.raw`
   in vec2 vUv;
   flat in float vGlow;
+  flat in float vVeil;
 
   void main() {
     trimEdges();
@@ -165,7 +180,7 @@ const haloFragment = String.raw`
     float light = vGlow > 2.5 ? 0.8 + 0.12 * sin(uTime * 13.0 + vWorld.x)
                 : vGlow > 1.5 ? vLamps.y : vLamps.x;
     float grain = 0.75 + 0.5 * texture(uNoise, gl_FragCoord.xy / 256.0).r;
-    float glow = pow(1.0 - d, 2.4) * light * vCell.w * grain * (1.0 - outside());
+    float glow = pow(1.0 - d, 2.4) * light * vCell.w * grain * (1.0 - outside()) * (1.0 - 0.8 * vVeil);
     outColor = vec4(vec3(0.60, 0.36, 0.13) * glow * 0.75, 1.0);
   }
 `;

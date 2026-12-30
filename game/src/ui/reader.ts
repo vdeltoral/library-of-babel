@@ -1,15 +1,19 @@
 /* An open book: two pages next to each other, or one on a small screen. */
 
 import { CHARS, LINES, PAGES, PAGE_LENGTH } from "../../../src/constants";
-import { Goal, Room, Shelfmark, Volume } from "../library";
+import { Goal, Room, Shelfmark, titleOf, Volume } from "../library";
 import { Sound } from "../sound";
-import { h, iconButton, modal, toast } from "./dom";
+import { h, icon, iconButton, modal, toast } from "./dom";
 
 const FONT = '"IM Fell DW Pica"';
 
 export type ReaderActions = {
   share(): void;
   bookmark(): void;
+  /** Take the book along. */
+  carry(): void;
+  /** Send the book in the arm back to its shelf. */
+  giveBack(): void;
   turned(page: number): void;
   closed(): void;
 };
@@ -113,6 +117,7 @@ export class Reader {
   private readonly book: HTMLElement;
   private readonly title = h("h2");
   private readonly input: HTMLInputElement;
+  private readonly carry = h("button", { type: "button", class: "action" });
   private readonly back: HTMLButtonElement;
   private readonly forward: HTMLButtonElement;
   private volume: Volume | null = null;
@@ -182,10 +187,15 @@ export class Reader {
       h(
         "header",
         {},
+        this.carry,
         this.title,
-        iconButton("bookmark", "Bookmark", actions.bookmark),
-        iconButton("share", "Share", actions.share),
-        iconButton("close", "Close", () => this.dialog.close(), "Esc")
+        h(
+          "div",
+          { class: "tools" },
+          iconButton("bookmark", "Bookmark", actions.bookmark),
+          iconButton("share", "Share", actions.share),
+          iconButton("close", "Close", () => this.dialog.close(), "Esc")
+        )
       ),
       this.book,
       h("footer", {}, this.back, jump, this.forward)
@@ -230,10 +240,25 @@ export class Reader {
     return innerWidth >= 900 && innerHeight >= 600 && innerWidth > innerHeight;
   }
 
-  open(room: Room, at: Shelfmark, page: number, mark?: Mark): void {
+  open(
+    room: Room,
+    at: Shelfmark,
+    page: number,
+    mark: Mark | undefined,
+    carried: boolean
+  ): void {
     this.volume = new Volume(room, at);
     this.mark = mark;
-    this.title.textContent = `Wall ${at.wall}, shelf ${at.shelf}, book ${at.book}`;
+    this.title.textContent = titleOf(at);
+    this.carry.replaceChildren(
+      icon(carried ? "volume" : "take"),
+      h("span", {}, carried ? "Put back" : "Take")
+    );
+    this.carry.onclick = () => {
+      if (carried) this.actions.giveBack();
+      else this.actions.carry();
+      this.dialog.close();
+    };
     for (const side of [this.left, this.right]) {
       side.text.replaceChildren();
       side.number.textContent = "";

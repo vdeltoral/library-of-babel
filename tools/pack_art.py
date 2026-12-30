@@ -210,15 +210,43 @@ def make_tiles():
     lossless(noise_tile(), "noise")
 
 
+def south_walls():
+    """The wall across from the stairs: around a mirror, or with a fireplace."""
+    wall = load("wallhall")
+    w, h = wall.size
+    x = lambda t: round(t * w / 1200)
+    y = lambda t: round(t * h / 900)
+    # one panel of the wainscot with the boards above it, repeated
+    panel = wall.crop((x(20), 0, x(100), h))
+    plain = wall.copy()
+    for left in range(100, 341, 80):
+        plain.paste(panel, (x(left), 0))
+    plain.paste(wall.crop((x(340), 0, w, h)), (x(340), 0))
+    mirror = plain.copy()
+    skirting = wall.crop((x(20), y(862), x(100), h))
+    for left in range(390, 800, 80):
+        mirror.paste(skirting.crop((0, 0, min(x(80), x(812) - x(left)), skirting.height)), (x(left), y(862)))
+    hearth = plain.copy()
+    for left in range(340, 900, 80):
+        hearth.paste(panel.crop((0, 0, min(x(80), x(922) - x(left)), h)), (x(left), 0))
+    fire = resize(trim(load("fireplace")), w=x(620))
+    hearth.alpha_composite(fire, ((w - fire.width) // 2, h - fire.height))
+    return mirror, hearth
+
+
 def make_walls():
     """Flat walls, drawn as cut-outs."""
+    # the three walls of a hallway stay the same size, so nothing is trimmed
+    mirror, hearth = south_walls()
     walls = {
         "case": trim(load("wallcase", 165, 240)),
         "door": trim(load("walldoor")),
-        "hall": trim(load("wallhall")),
+        "hall": load("wallhall"),
+        "mirror": mirror,
+        "hearth": hearth,
         "railing": resize(trim(load("railing")), w=1100),
     }
-    sheet, rects = pack(walls, 1600)
+    sheet, rects = pack(walls, 3200)
     save(sheet, "walls")
     return {"size": sheet.size, "rects": rects}
 
@@ -255,6 +283,7 @@ HEIGHTS = dict(
     armchair=1.35, sphere=1.3, clock=2.35, papers=0.55, crate=0.95, bucket=1.1,
     pages=0.9, openbook=0.45, rug=1.9, ink=0.7, scraps=0.6, closedbook=0.5,
     moth0=0.2, moth1=0.2, moth2=0.2, moth3=0.2,
+    flame0=0.78, flame1=0.78, flame2=0.78, flame3=0.78,
 )  # fmt: skip
 
 
@@ -268,6 +297,15 @@ def make_props():
     ):
         props |= dict(zip(names.split(), grid(load(sheet), 3, 2)))
     props |= {f"moth{i}": im for i, im in enumerate(blobs(load("moth"), 4))}
+
+    # four frames of a fire, all standing on the same line
+    flames = [trim(im) for im in grid(load("flames"), 4, 1)]
+    tall = max(im.height for im in flames)
+    wide = max(im.width for im in flames)
+    for i, im in enumerate(flames):
+        frame = Image.new("RGBA", (wide, tall))
+        frame.paste(im, ((wide - im.width) // 2, tall - im.height))
+        props[f"flame{i}"] = frame
 
     # the moth keeps one scale through its four frames
     moth = max(props[f"moth{i}"].height for i in range(4))
@@ -302,6 +340,8 @@ def make_librarian():
         "fist": (fist, 0.62),
         "lantern": (lantern, 0.75),
     }
+    names = "book hook burning fly0 fly1 fly2".split()
+    parts |= {k: (im, 0.42) for k, im in zip(names, grid(load("props3"), 3, 2))}
     items = {k: resize(im, h=im.height * scale) for k, (im, scale) in parts.items()}
     sheet, rects = pack(items, 1024)
     save(sheet, "librarian", 90)
@@ -319,7 +359,11 @@ def make_interface():
     save(book, "book", 84)
     save(book.crop((750, 0, 1500, book.height)), "page", 84)
     save(resize(trim(load("uipanel")), w=1200), "panel", 84)
-    for name, im in zip(ICONS, grid(load("icons"), 4, 4)):
+    icons = dict(zip(ICONS, grid(load("icons"), 4, 4)))
+    # what can be done with a book in the arm
+    book, _, burning, thrown, _, _ = grid(load("props3"), 3, 2)
+    icons |= {"carry": book, "burn": burning, "throw": thrown}
+    for name, im in icons.items():
         box = max(im.size)
         square = Image.new("RGBA", (box, box))
         square.paste(im, ((box - im.width) // 2, (box - im.height) // 2))

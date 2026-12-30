@@ -4,14 +4,37 @@
 */
 
 import * as THREE from "three";
-import { art, uvOf } from "../layout";
+import {
+  APOTHEM,
+  art,
+  HALL_HALF,
+  HALL_LENGTH,
+  PITCH,
+  Side,
+  STAIR_X,
+  uvOf,
+} from "../layout";
+import { GLASS, HALL_HEIGHT } from "./hall";
 import { inkMaterial, shared } from "./ink";
 
 type Part = keyof typeof art.librarian.rects;
 type P = [number, number];
+export type Point3 = { x: number; y: number; z: number };
+
+/** Something else in the picture that is drawn with the librarian's parts. */
+export type Sprite = {
+  part: Part;
+  at: Point3;
+  /** Metres. */
+  height: number;
+  angle?: number;
+  mirror?: number;
+  /** The point of the drawing that is at `at`, from 0 to 1. */
+  pin?: P;
+};
 
 const PIXEL = 0.00287;
-const SCALE: Record<Part, number> = {
+const SCALE: Partial<Record<Part, number>> = {
   coatFront: 0.68,
   coatSide: 0.68,
   coatBack: 0.68,
@@ -24,9 +47,11 @@ const SCALE: Record<Part, number> = {
   arm: 0.57,
   fist: 0.57,
   lantern: 0.5,
+  book: 0.92,
+  hook: 0.8,
 };
 const SEGMENTS = 10;
-const MAX_QUADS = 14 * SEGMENTS;
+const MAX_QUADS = 18 * SEGMENTS;
 const LAYER = 0.006;
 
 const vertex = String.raw`
@@ -46,12 +71,75 @@ const vertex = String.raw`
   }
 `;
 
-const fragment = String.raw`
+/** The figure behind the glass: moved along the line of sight onto it. */
+const reflectedVertex = String.raw`
+  in vec2 aUv;
+  in float aGlow;
+  uniform vec3 uAt;     // where the reflection seems to stand
+  uniform vec4 uGlass;  // z of the glass, x of its cell, side, shown
+  uniform float uSlope;
+  out vec2 vUv;
+  flat out float vGlow;
+  out vec2 vPane;
+  out vec3 vReal;
+
+  void main() {
+    vec3 at = uAt + uRight * position.x + vec3(0.0, position.y * uStretch, 0.0)
+            + uToward * position.z;
+    vReal = vec3(at.xy, 2.0 * uGlass.x - at.z);
+    vec3 sight = vec3(uToward.x * uSlope, 1.0, uToward.z * uSlope);
+    at += sight * (uGlass.x - at.z) / sight.z;
+    place(at, uGlass.z);
+    if (uGlass.w < 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    // the figure's own layers keep their order
+    gl_Position.z -= position.z * 0.0004;
+    vPane = vec2((at.x - uGlass.y - ${APOTHEM.toFixed(
+      2
+    )}) / ${HALL_LENGTH.toFixed(2)}, at.y / ${HALL_HEIGHT.toFixed(3)});
+    vUv = aUv;
+    vGlow = aGlow;
+    vShade = 1.0;
+    vStroke = position.xy;
+  }
+`;
+
+const reflectedMask = String.raw`
+  uniform sampler2D tWalls;
+  uniform vec4 uGlass;
+  uniform vec4 uPane;
+  uniform vec4 uWall;
+  in vec2 vPane;
+  in vec3 vReal;
+
+  void throughGlass() {
+    vec2 p = vPane;
+    if (uGlass.x > 0.0) p.x = 1.0 - p.x;
+    if (any(lessThan(p, uPane.xy)) || any(greaterThan(p, uPane.zw))) discard;
+    if (texture(tWalls, mix(uWall.xy, uWall.zw, p)).a > 0.5) discard;
+    gShift = vReal - vWorld;
+  }
+`;
+
+const fragmentOf = (reflected: boolean) => String.raw`
   uniform sampler2D tParts;
   in vec2 vUv;
   flat in float vGlow;
+  ${reflected ? reflectedMask : ""}
+
+  // twisted hemp, one turn every six centimetres
+  void rope() {
+    float turn = fract(vUv.y / 0.06 + vUv.x * 0.9);
+    vec3 albedo = vec3(0.74, 0.58, 0.36) * mix(0.35, 1.0, smoothstep(0.0, 0.3, turn));
+    albedo *= smoothstep(0.0, 0.22, vUv.x) * smoothstep(1.0, 0.78, vUv.x);
+    outColor = finish(ink(albedo, 1.0, 0.3, 0.5), 1.0);
+  }
 
   void main() {
+    ${reflected ? "throughGlass();" : ""}
+    if (vGlow > 1.5) {
+      rope();
+      return;
+    }
     vec4 drawn = texture(tParts, vUv);
     if (drawn.a < 0.04) discard;
     vec3 albedo = drawn.rgb / drawn.a;
@@ -59,6 +147,11 @@ const fragment = String.raw`
     if (vGlow > 0.5)
       own = max(own, smoothstep(0.62, 0.85, albedo.r) * smoothstep(0.5, 0.7, albedo.g) * 1.3);
     vec3 color = ink(albedo, 1.0, own, 0.5);
+    ${
+      reflected
+        ? "color = color * vec3(0.76, 0.84, 0.86) + vec3(0.03, 0.04, 0.045);"
+        : ""
+    }
     outColor = finish(color, cutout(drawn.a));
   }
 `;
@@ -87,7 +180,8 @@ const shadowFragment = String.raw`
   }
 `;
 
-export type Mood = "walk" | "fall" | "read";
+/** On a rope, one arm is up; to throw, the arm swings over the railing. */
+export type Mood = "walk" | "fall" | "hang" | "throw";
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
@@ -113,6 +207,16 @@ export class Librarian {
   /** Height of the floor under the feet, for the shadow. */
   ground = 0;
   mood: Mood = "walk";
+  /** 0 to 1 through the movement of a mood. */
+  act = 0;
+  /** A book in the free arm. */
+  carrying = false;
+  /** In the hand of the arm that throws. */
+  toss: "book" | "hook" | null = null;
+  /** Drawn in the same picture: a book in the air, the hook. */
+  sprites: Sprite[] = [];
+  /** Where the rope from the hand goes. */
+  rope: Point3 | null = null;
   /** Metres per second. */
   speed = 0;
   /** Horizontal unit vector. */
@@ -138,7 +242,14 @@ export class Librarian {
   private pace = 0;
   private time = 0;
 
-  constructor(parts: THREE.Texture) {
+  private readonly glass = {
+    uGlass: { value: new THREE.Vector4() },
+    uPane: { value: new THREE.Vector4() },
+    uWall: { value: new THREE.Vector4() },
+  };
+
+  /** With the drawing of the walls it is a reflection in their mirrors. */
+  constructor(parts: THREE.Texture, private readonly walls?: THREE.Texture) {
     const { geometry } = this;
     const add = (name: string, size: number) => {
       const attribute = new THREE.BufferAttribute(
@@ -162,9 +273,13 @@ export class Librarian {
     const puppet = new THREE.Mesh(
       geometry,
       inkMaterial({
-        vertex,
-        fragment,
-        uniforms: { tParts: { value: parts }, uAt },
+        vertex: walls ? reflectedVertex : vertex,
+        fragment: fragmentOf(!!walls),
+        uniforms: {
+          tParts: { value: parts },
+          uAt,
+          ...(walls && { ...this.glass, tWalls: { value: walls } }),
+        },
         cutout: true,
         side: THREE.DoubleSide,
       })
@@ -190,7 +305,7 @@ export class Librarian {
       })
     );
     shadow.renderOrder = 1;
-    this.meshes = [puppet, shadow];
+    this.meshes = walls ? [puppet] : [puppet, shadow];
     for (const mesh of this.meshes) mesh.frustumCulled = false;
   }
 
@@ -236,7 +351,7 @@ export class Librarian {
       art.librarian.rects[part],
       art.librarian.size
     );
-    const half = (w * SCALE[part] * PIXEL) / 2;
+    const half = (w * (SCALE[part] ?? 1) * PIXEL) / 2;
     const at = (s: number) => {
       const r = 1 - s;
       const x = r * r * from[0] + 2 * r * s * bend[0] + s * s * to[0];
@@ -308,8 +423,9 @@ export class Librarian {
     mirror = this.mirror
   ): void {
     const [, , pw, ph] = art.librarian.rects[part];
-    const w = pw * SCALE[part] * PIXEL;
-    const h = ph * SCALE[part] * PIXEL;
+    const scale = (SCALE[part] ?? 1) * PIXEL;
+    const w = pw * scale;
+    const h = ph * scale;
     const s = Math.sin(angle);
     const c = Math.cos(angle);
     const corners = [
@@ -329,6 +445,125 @@ export class Librarian {
       part === "lantern" ? 1 : 0,
       mirror
     );
+  }
+
+  /** The book in the arm. */
+  private hug([x, y]: P, angle: number, layer: number): void {
+    this.pin("book", layer, [x, y], [0.5, 0.5], angle);
+  }
+
+  /** A quad at any place in the world, as a flat drawing facing the viewer. */
+  private put(corners: P[], uvs: P[], depth: number, glow: number): void {
+    if (this.quads >= MAX_QUADS) return;
+    const base = this.quads++ * 4;
+    corners.forEach(([x, y], i) => {
+      this.position.setXYZ(base + i, x, y, depth);
+      this.uv.setXY(base + i, ...uvs[i]);
+      this.glow.setX(base + i, glow);
+    });
+  }
+
+  /** A place in the world as x and y in this picture, and how near it is. */
+  private flat({ x, y, z }: Point3): [number, number, number] {
+    const right = shared.uRight.value;
+    const toward = shared.uToward.value;
+    const dx = x - this.at.x;
+    const dz = z - this.at.z;
+    return [
+      dx * right.x + dz * right.z,
+      (y - this.at.y) / shared.uStretch.value,
+      dx * toward.x + dz * toward.z,
+    ];
+  }
+
+  private drawSprite(sprite: Sprite): void {
+    const { part, height, angle = 0, mirror = 1, pin = [0.5, 0.5] } = sprite;
+    const [cx, cy, depth] = this.flat(sprite.at);
+    const [, , pw, ph] = art.librarian.rects[part];
+    const w = (height * pw) / ph;
+    const s = Math.sin(angle);
+    const c = Math.cos(angle);
+    const [u0, v0, u1, v1] = uvOf(
+      art.librarian.rects[part],
+      art.librarian.size
+    );
+    const unit: P[] = [
+      [0, 0],
+      [1, 0],
+      [1, 1],
+      [0, 1],
+    ];
+    this.put(
+      unit.map(([u, v]) => {
+        const px = (u - pin[0]) * w * mirror;
+        const py = (v - pin[1]) * height;
+        return [cx + px * c - py * s, cy + px * s + py * c];
+      }),
+      unit.map(([u, v]) => [u ? u1 : u0, v ? v1 : v0]),
+      depth,
+      0
+    );
+  }
+
+  private drawRope(from: P, to: Point3): void {
+    const [x1, y1, depth] = this.flat(to);
+    const [x0, y0] = from;
+    const length = Math.hypot(x1 - x0, y1 - y0);
+    if (length < 0.02) return;
+    const half = 0.028;
+    const nx = ((y1 - y0) / length) * half;
+    const ny = (-(x1 - x0) / length) * half;
+    this.put(
+      [
+        [x0 - nx, y0 - ny],
+        [x0 + nx, y0 + ny],
+        [x1 + nx, y1 + ny],
+        [x1 - nx, y1 - ny],
+      ],
+      [
+        [0, 0],
+        [1, 0],
+        [1, length],
+        [0, length],
+      ],
+      Math.max(depth, 0) + 0.035,
+      2
+    );
+  }
+
+  /** Follow the librarian as the mirror nearest to the viewer shows them. */
+  reflect(of: Librarian, hasTallMirror: (column: number) => boolean): void {
+    const { uGlass, uPane, uWall } = this.glass;
+    const column = of.at.x < STAIR_X - PITCH / 2 ? -1 : 0;
+    const x = of.at.x - column * PITCH - APOTHEM;
+    const south = shared.uToward.value.z < 0;
+    const shown =
+      Math.abs(of.at.y) < 0.01 &&
+      Math.abs(shared.uToward.value.z) > 0.2 &&
+      Math.abs(of.at.z) < HALL_HALF &&
+      x > -1 &&
+      x < HALL_LENGTH + 1 &&
+      (!south || hasTallMirror(column));
+    // just in front of the glass, behind the frame
+    const z = (HALL_HALF + 0.015) * (south ? 1 : -1);
+    uGlass.value.set(
+      z,
+      column * PITCH,
+      south ? Side.HallSouth : Side.HallNorth,
+      shown ? 1 : 0
+    );
+    if (!shown) return;
+    uPane.value.set(...(south ? GLASS.south : GLASS.north));
+    const { rects, size } = art.walls;
+    uWall.value.set(...uvOf(south ? rects.mirror : rects.hall, size));
+    this.at.set(of.at.x, of.at.y, 2 * z - of.at.z);
+    this.heading.x = of.heading.x;
+    this.heading.z = -of.heading.z;
+    for (const key of ["speed", "phase", "pace", "mood", "act"] as const)
+      (this[key] as unknown) = of[key];
+    this.carrying = of.carrying;
+    this.toss = of.toss;
+    this.update(1 / 60);
   }
 
   update(seconds: number): void {
@@ -368,6 +603,7 @@ export class Librarian {
 
     this.quads = 0;
     this.draw(dt);
+    for (const sprite of this.sprites) this.drawSprite(sprite);
     this.geometry.setDrawRange(0, this.quads * 6);
     for (const a of [this.position, this.uv, this.glow]) a.needsUpdate = true;
     this.groundUniform.value = this.ground;
@@ -375,13 +611,18 @@ export class Librarian {
 
   private draw(dt: number): void {
     const { pace, phase, time, side } = this;
+    const hanging = this.mood === "hang";
     const falling = this.mood === "fall";
+    // both feet are off the floor
+    const flying = falling || hanging;
+    const throwing = this.mood === "throw" ? this.act : 0;
+    const reach = Math.sin(Math.min(1, throwing * 1.6) * Math.PI);
     const sideways = side === "side";
     const back = side === "back";
     const step = Math.sin(phase);
     const breath = Math.sin(time * 1.9) * (1 - pace);
     const bob = Math.abs(step) * 0.04 * pace + breath * 0.006;
-    const lean = sideways ? 0.05 + 0.07 * pace : 0;
+    const lean = sideways ? 0.05 + 0.07 * pace + 0.1 * reach : 0;
     const roll = sideways ? 0 : Math.sin(phase) * 0.035 * pace;
 
     const hat = this.hat.follow(
@@ -406,8 +647,8 @@ export class Librarian {
       let knee: P;
       let tilt = 0;
       const apart = leg === 0 ? -1 : 1;
-      if (falling) {
-        const kick = Math.sin(time * 9 + leg * 2.4);
+      if (flying) {
+        const kick = Math.sin(time * (hanging ? 5 : 9) + leg * 2.4);
         foot = [apart * 0.13 + kick * 0.06, -0.02 + kick * 0.05];
         knee = [apart * 0.16, 0.2];
         tilt = kick * 0.5;
@@ -426,7 +667,7 @@ export class Librarian {
       }
       const from: P = [hip[0] + apart * (sideways ? 0.02 : 0.085), hip[1]];
       this.strip("leg", layer, from, knee, [foot[0], foot[1] + 0.035]);
-      if (sideways || falling)
+      if (sideways || flying)
         this.pin(
           "shoeSide",
           layer + 0.3,
@@ -467,11 +708,13 @@ export class Librarian {
     const headPart = sideways ? "headSide" : back ? "headBack" : "headFront";
     const nod = sideways ? Math.sin(phase * 2) * 0.012 * pace : 0;
     const neckX = sideways ? lean + 0.045 : roll * 0.5;
-    const neck: P = [neckX, 1.1 + bob + nod];
+    // the beard hangs over the coat; from behind, the collar hides the neck
+    const low = sideways ? 1.045 : back ? 1.03 : 1.085;
+    const neck: P = [neckX, low + bob + nod];
     const rise = falling ? 0.06 : 0;
-    const tip: P = [neckX + hat + lean * 0.4, 1.94 + bob + nod + rise];
-    const brow: P = [neckX + hat * 0.15 + lean * 0.2, 1.5 + bob + nod];
-    this.strip(headPart, back ? 5 : 3, tip, brow, neck);
+    const tip: P = [neckX + hat + lean * 0.4, low + 0.84 + bob + nod + rise];
+    const brow: P = [neckX + hat * 0.15 + lean * 0.2, low + 0.4 + bob + nod];
+    this.strip(headPart, sideways || back ? 3 : 5, tip, brow, neck);
 
     // the arm with the lantern
     const shoulderY = 1.05 + bob;
@@ -508,9 +751,11 @@ export class Librarian {
     const right = shared.uRight.value;
     const toward = shared.uToward.value;
     const tall = this.squash.value;
+    if (this.walls) return this.freeArm(shoulderY, lean, bob, hold);
     const lx = (grip[0] + Math.sin(swing) * 0.24) * this.mirror * this.turn;
     const ly =
       (grip[1] - Math.cos(swing) * 0.24) * tall * shared.uStretch.value;
+    shared.uFeet.value.copy(this.at);
     shared.uLantern.value.set(
       this.at.x + right.x * lx + toward.x * 0.25,
       this.at.y + ly,
@@ -518,8 +763,77 @@ export class Librarian {
       1 + 0.05 * Math.sin(time * 9.1) + 0.04 * Math.sin(time * 14.3 + 1)
     );
 
-    // the other arm swings with the legs
-    if (falling) {
+    this.freeArm(shoulderY, lean, bob, hold);
+  }
+
+  /** The other arm swings with the legs, unless there is something to hold. */
+  private freeArm(
+    shoulderY: number,
+    lean: number,
+    bob: number,
+    hold: 1 | -1
+  ): void {
+    const { pace, phase, time, side, mood } = this;
+    const sideways = side === "side";
+    const back = side === "back";
+    if (mood === "hang") {
+      const s: P = [sideways ? 0.02 : -hold * 0.13, shoulderY];
+      const hand: P = [sideways ? 0.06 : -hold * 0.1, 1.72];
+      const elbow: P = [s[0] + (sideways ? 0.14 : -hold * 0.14), 1.36];
+      this.strip("arm", 6, s, elbow, hand);
+      if (this.rope)
+        this.drawRope([hand[0] * this.mirror * this.turn, 1.6], this.rope);
+      return;
+    }
+    if (mood === "throw" && this.act < 0.75) {
+      // back, then forward over the railing
+      const t = this.act / 0.75;
+      const swing =
+        t < 0.45 ? (-0.5 * t) / 0.45 : -0.5 + (1.9 * (t - 0.45)) / 0.55;
+      const s: P = [sideways ? lean * 0.7 : -hold * 0.13, shoulderY];
+      const dir = sideways ? 1 : -hold;
+      const hand: P = [
+        s[0] + dir * Math.sin(swing) * 0.56,
+        s[1] - Math.cos(swing) * 0.5 + 0.1,
+      ];
+      this.strip(
+        "arm",
+        7.4,
+        s,
+        [(s[0] + hand[0]) / 2 - dir * 0.04, (s[1] + hand[1]) / 2 - 0.08],
+        hand
+      );
+      if (this.toss === "book") this.hug(hand, swing * dir, 7.8);
+      if (this.toss === "hook")
+        this.pin("hook", 7.8, hand, [0.5, 0.15], swing * dir * 0.6);
+      if (this.rope)
+        this.drawRope([hand[0] * this.mirror * this.turn, hand[1]], this.rope);
+      return;
+    }
+    if (this.carrying && mood !== "fall") {
+      const s: P = [sideways ? lean * 0.7 : -hold * 0.14, shoulderY];
+      if (sideways) {
+        this.hug([lean + 0.19, 0.93 + bob], -0.12, 5);
+        this.strip(
+          "arm",
+          5.6,
+          s,
+          [lean - 0.16, 0.8 + bob],
+          [lean + 0.17, 0.76 + bob]
+        );
+      } else {
+        this.hug([-hold * 0.27, 0.95 + bob], hold * 0.14, back ? 2.6 : 6);
+        this.strip(
+          "arm",
+          back ? 6 : 6.5,
+          s,
+          [-hold * 0.36, 0.84 + bob],
+          [-hold * 0.24, 0.76 + bob]
+        );
+      }
+      return;
+    }
+    if (mood === "fall") {
       const wave = Math.sin(time * 10 + 2) * 0.07;
       const s: P = [sideways ? 0 : -hold * 0.13, shoulderY];
       this.strip(

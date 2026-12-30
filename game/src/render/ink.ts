@@ -8,8 +8,8 @@
 
 import * as THREE from "three";
 import {
-  CANDLE_Z,
   FLOOR_HEIGHT,
+  HALL_HALF,
   LAMPS,
   LAMP_HEIGHT,
   PITCH,
@@ -21,6 +21,8 @@ import {
 } from "../layout";
 
 const glsl = String.raw;
+/** How much is left of a wall that stands between the viewer and the room. */
+const GHOST = "0.42";
 const float = (n: number) => n.toFixed(4);
 
 export const shared = {
@@ -29,6 +31,8 @@ export const shared = {
   uUp: { value: new Float32Array(SIDE_NORMALS.length).fill(1) },
   /** The lantern in the librarian's hand: position and strength. */
   uLantern: { value: new THREE.Vector4(0, 1, 0, 1) },
+  /** Where the librarian stands. */
+  uFeet: { value: new THREE.Vector3() },
   /** The light of the book that is being looked for. */
   uGoal: { value: new THREE.Vector4(0, 1, 0, 0) },
   /** How far the wall that is being looked at has opened, 0 to 1. */
@@ -46,6 +50,8 @@ export const shared = {
   uHole: { value: new THREE.Vector3(0, 0, 0) },
   /** The visible disc: centre, radius and soft edge, in device pixels. */
   uIris: { value: new THREE.Vector4(0, 0, 9999, 100) },
+  /** The black circle that closes over the picture: centre and radius. */
+  uFilm: { value: new THREE.Vector3(0, 0, 99999) },
   /** Device pixels per metre. */
   uScale: { value: 100 },
   uHatch: { value: null as THREE.Texture | null },
@@ -94,12 +100,15 @@ export const fragmentCommon = glsl`
   uniform float uScale;
   uniform float uSlope;
   uniform float uFloor;
+  uniform float uStretch;
+  uniform vec3 uFeet;
   uniform vec3 uHole;
   uniform vec3 uToward;
   uniform vec4 uLantern;
   uniform vec4 uGoal;
   uniform float uOpen;
   uniform vec4 uIris;
+  uniform vec3 uFilm;
   uniform sampler2D uHatch;
   uniform sampler2D uNoise;
 
@@ -115,8 +124,11 @@ export const fragmentCommon = glsl`
 
   const vec3 INK = vec3(0.030, 0.022, 0.020);
 
+  // from what is drawn here to where it stands: a reflection is lit elsewhere
+  vec3 gShift = vec3(0.0);
+
   float falloff(vec3 light, float reach) {
-    float d = distance(vWorld, light) / reach;
+    float d = distance(vWorld + gShift, light) / reach;
     if (d >= 1.0) return 0.0;
     float k = 1.0 - d * d;
     return k * k;
@@ -127,10 +139,14 @@ export const fragmentCommon = glsl`
     vec3 a = cell + vec3(${float(LAMPS[0].x)}, 0.0, ${float(LAMPS[0].z)});
     vec3 b = cell + vec3(${float(LAMPS[1].x)}, 0.0, ${float(LAMPS[1].z)});
     vec3 c = a + vec3(${float(PITCH)}, 0.0, 0.0);
-    vec3 candle = vec3(vCell.x + ${float(STAIR_X)}, vCell.y + 1.5, ${float(
-  CANDLE_Z - 1.2
-)});
-    float flame = 0.80 + 0.05 * sin(uTime * 13.0 + vCell.z * 40.0) + 0.04 * sin(uTime * 7.1);
+    // the phase of a cell with a fireplace is above 1
+    float hearth = step(1.0, vCell.z);
+    vec3 candle = vec3(vCell.x + ${float(
+      STAIR_X
+    )}, vCell.y + mix(1.5, 0.9, hearth), ${float(
+  HALL_HALF
+)} - mix(1.4, 0.7, hearth));
+    float flame = mix(0.80, 1.22, hearth) + 0.05 * sin(uTime * 13.0 + vCell.z * 40.0) + 0.04 * sin(uTime * 7.1);
     return falloff(a, 6.4) * vLamps.x + falloff(b, 6.4) * vLamps.y +
            falloff(c, 6.4) * vLamps.z +
            max(falloff(candle, 5.4), falloff(candle - vec3(${float(
@@ -156,7 +172,12 @@ export const fragmentCommon = glsl`
   // Cut-aways. Returns the ragged noise for the caller to reuse.
   float trimEdges() {
     float ragged = texture(uNoise, vStroke * 0.35 + vCell.z).b;
+#ifdef GHOST
+    // what the cut took away, on this floor only
+    if (vCut >= (ragged - 0.5) * 0.16 || abs(vCell.y - uFloor) > 1.0) discard;
+#else
     if (vCut < (ragged - 0.5) * 0.16) discard;
+#endif
 
     // where the line of sight crosses the floor in view
     vec2 sight = vWorld.xz + uToward.xz * (uFloor - vWorld.y) * uSlope;
@@ -211,7 +232,8 @@ export const fragmentCommon = glsl`
   float outside() {
     float edge = texture(uNoise, gl_FragCoord.xy / 1100.0).b - 0.5;
     float iris = distance(gl_FragCoord.xy, uIris.xy) + edge * uIris.w * 0.55;
-    return smoothstep(uIris.z, uIris.z + uIris.w, iris);
+    float film = smoothstep(uFilm.z - 1.5, uFilm.z + 1.5, distance(gl_FragCoord.xy, uFilm.xy));
+    return max(smoothstep(uIris.z, uIris.z + uIris.w, iris), film);
   }
 
   vec4 finish(vec3 color, float alpha) {
@@ -219,7 +241,16 @@ export const fragmentCommon = glsl`
     vec3 noise = texture(uNoise, at / 256.0 / max(1.0, uScale / 110.0)).rgb;
     color *= 0.86 + 0.28 * noise.r;
 
-    color = mix(color, INK * 0.4, outside());
+    float dark = outside();
+    color = mix(color, INK * 0.4, dark);
+#ifdef GHOST
+    alpha *= ${GHOST} * (1.0 - uOpen) * (1.0 - dark);
+    // thinner in front of the librarian
+    vec3 off = vWorld - uFeet;
+    vec2 seen = vec2(off.x * uToward.z - off.z * uToward.x,
+                     off.y - 0.95 * uStretch - dot(off, uToward) / uSlope);
+    alpha *= mix(0.3, 1.0, smoothstep(0.45, 1.25, length(seen * vec2(1.0, 0.55))));
+#endif
     return vec4(color, alpha);
   }
 
@@ -243,16 +274,19 @@ export function inkMaterial(options: {
   /** Drawn over the rest: darkens it, or adds light to it. */
   blend?: "darken" | "add";
   side?: THREE.Side;
+  /** Shows only what the cut-away hides, faintly. */
+  ghost?: boolean;
 }): THREE.ShaderMaterial {
-  const { blend } = options;
+  const { blend, ghost } = options;
   const material = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
     uniforms: { ...shared, ...options.uniforms },
     vertexShader: vertexCommon + options.vertex,
     fragmentShader: fragmentCommon + options.fragment,
-    alphaToCoverage: options.cutout ?? false,
-    transparent: !!blend,
-    depthWrite: !blend,
+    defines: ghost ? { GHOST: 1 } : {},
+    alphaToCoverage: !ghost && (options.cutout ?? false),
+    transparent: ghost || !!blend,
+    depthWrite: !ghost && !blend,
     side: options.side ?? THREE.FrontSide,
   });
   if (blend) {

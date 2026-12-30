@@ -43,9 +43,6 @@ export const STAIR_STEPS = 15;
 export const ALCOVE_HALF = 1.12;
 export const ALCOVE_BACK = STAIR_Z - 1.12;
 
-/** The candles across from the stairs. */
-export const CANDLE_Z = HALL_HALF - 0.2;
-
 /** Rooms from one floor to the floor above it: "100" in the library's digits. */
 export const ROOMS_PER_FLOOR = 1024n;
 
@@ -105,10 +102,10 @@ export const SIDE_NORMALS: Vec2[] = [
   { x: 0, z: 1 },
 ];
 
-/** Two lamps in each room, across the shaft from each other. */
+/** Two lamps in each room, on corners of the railing across from each other. */
 export const LAMPS: Vec2[] = [
-  { x: -2.5, z: -1.44 },
-  { x: 2.5, z: 1.44 },
+  { x: -2.17, z: -1.253 },
+  { x: 2.17, z: 1.253 },
 ];
 export const LAMP_HEIGHT = 1.95;
 

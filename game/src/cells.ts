@@ -17,7 +17,10 @@ export type Cell = {
   column: number;
   floor: number;
   seed: bigint;
-  /** A number from 0 to 1 that shifts the pen strokes. */
+  /**
+   * A number from 0 to 1 that shifts the pen strokes, plus 1 where the hallway
+   * has a fireplace. The strokes repeat, so they do not notice.
+   */
   phase: number;
   /** Strength of the two lamps, without the flicker. */
   lamps: [number, number];
@@ -94,14 +97,15 @@ export class Cells {
     ];
     if (dim < 0.2) lamps[0] = between(random, 0.12, 0.3);
     else if (dim < 0.4) lamps[1] = between(random, 0.12, 0.3);
+    const decor = furnish(seed);
     return {
       column,
       floor,
       seed,
-      phase: random(),
+      phase: random() + (decor.fire ? 1 : 0),
       lamps,
       room,
-      decor: furnish(seed),
+      decor,
     };
   }
 

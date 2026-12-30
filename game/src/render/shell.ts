@@ -624,18 +624,22 @@ const cutVertex = String.raw`
   in vec3 aLook;
   in vec2 aStroke;
   out vec2 vUv;
+  flat out float vFaint;
 
   void main() {
     place(position, aLook.y);
     vUv = uv;
     vShade = aLook.z;
     vStroke = aStroke;
+    // of the walls in front, the bookcases matter most
+    vFaint = aLook.y < ${Side.EastDoor}.0 - 0.5 ? 1.0 : 0.4;
   }
 `;
 
 const cutFragment = String.raw`
   uniform sampler2D tWalls;
   in vec2 vUv;
+  flat in float vFaint;
 
   void main() {
     vec4 drawn = texture(tWalls, vUv);
@@ -644,6 +648,9 @@ const cutFragment = String.raw`
     // close by, the frame must not outshine the books
     vec3 albedo = drawn.rgb / drawn.a * (1.0 - 0.42 * uOpen);
     outColor = finish(ink(albedo, 1.0, 0.0, ragged), cutout(drawn.a));
+#ifdef GHOST
+    outColor.a *= vFaint;
+#endif
   }
 `;
 
@@ -713,16 +720,6 @@ function cutouts(): THREE.InstancedBufferGeometry {
     hall,
     { side: Side.HallNorth }
   );
-  b.quad(
-    [
-      [x1, 0, HALL_HALF],
-      [x0, 0, HALL_HALF],
-      [x0, hallHeight, HALL_HALF],
-      [x1, hallHeight, HALL_HALF],
-    ],
-    hall,
-    { side: Side.HallSouth }
-  );
 
   const railing = uvOf(rects.railing, size);
   for (let i = 0; i < 6; i++) {
@@ -787,8 +784,9 @@ export const shellMaterial = (
     uniforms: { tFloor: { value: floor }, tBoards: { value: boardTexture } },
   });
 
-export const cutoutMaterial = (walls: THREE.Texture) =>
+export const cutoutMaterial = (walls: THREE.Texture, ghost = false) =>
   inkMaterial({
+    ghost,
     vertex: cutVertex,
     fragment: cutFragment,
     uniforms: { tWalls: { value: walls } },

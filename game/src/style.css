@@ -152,13 +152,15 @@ button.icon:focus-visible::after {
   visibility: visible;
 }
 
-.turns button.icon::after,
+.compass button.icon::after,
 footer button.icon::after {
   top: auto;
   bottom: calc(100% + 7px);
 }
 
-footer button.flip::after {
+footer button.flip::after,
+.compass button.icon:first-child::after,
+.carried button.icon::after {
   right: auto;
   left: 0;
 }
@@ -181,7 +183,7 @@ footer button.flip::after {
   pointer-events: auto;
 }
 
-.hud .top {
+.hud .carried {
   top: var(--safe-t);
   left: var(--safe-l);
 }
@@ -200,7 +202,7 @@ footer button.flip::after {
 
 .hud .volume {
   left: 50%;
-  bottom: calc(var(--safe-b) + 4px);
+  top: calc(var(--safe-t) + 4px);
   translate: -50% 0;
 }
 
@@ -215,11 +217,107 @@ footer button.flip::after {
   gap: 8px;
 }
 
-.hud .turns {
-  right: var(--safe-r);
-  bottom: var(--safe-b);
+.hud .foot {
+  inset: auto 0 var(--safe-b);
   display: flex;
-  gap: 8px;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.compass {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  transition: opacity 0.25s;
+}
+
+.map {
+  width: 186px;
+  height: 132px;
+  overflow: visible;
+}
+
+.map path {
+  stroke: var(--ink);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.map .top {
+  fill: var(--wood);
+}
+
+.map .sides,
+.map .hall {
+  fill: var(--wood-dark);
+}
+
+.map .shaft {
+  stroke: var(--wood);
+  stroke-dasharray: 3 4;
+}
+
+.map .fire {
+  fill: #f0a23c;
+  stroke-width: 1.5;
+}
+
+.map text {
+  font-size: 14px;
+  text-anchor: middle;
+  fill: var(--paper-light);
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: none;
+}
+
+.map .here .top {
+  fill: var(--paper);
+}
+
+.map .here .sides {
+  fill: #a07a4b;
+}
+
+.map .here text {
+  fill: var(--ink);
+}
+
+.map .room {
+  pointer-events: auto;
+  cursor: pointer;
+  outline: none;
+  touch-action: manipulation;
+}
+
+.map .room:hover .top {
+  fill: #8a6850;
+}
+
+.map .room:active .top {
+  fill: var(--red);
+}
+
+.map .room:focus-visible .top {
+  stroke: var(--paper-light);
+}
+
+/* the length of a way that is too long to be seen */
+.hud .far {
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  width: max-content;
+  max-width: 90vw;
+  font-size: clamp(1.5rem, 5vw, 2.3rem);
+  text-align: center;
+  color: var(--paper);
+}
+
+.far sup {
+  font-size: 0.6em;
+  line-height: 0;
 }
 
 .hud .leave {
@@ -227,12 +325,13 @@ footer button.flip::after {
   right: var(--safe-r);
 }
 
-.hud .offers {
-  left: 50%;
-  bottom: calc(var(--safe-b) + 6px);
-  translate: -50% 0;
+.offers {
   display: flex;
-  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 var(--safe-r) 0 var(--safe-l);
+  transition: opacity 0.25s;
 }
 
 button.action {
@@ -263,9 +362,10 @@ kbd {
   }
 }
 
-.hud:not([data-mode="walk"], [data-mode="climb"]) :is(nav, .turns),
+.hud:not([data-mode="walk"], [data-mode="climb"]) :is(nav, .compass, .carried),
 .hud:not([data-mode="walk"]) .offers,
-.hud:is([data-mode="still"], [data-mode="leap"], [data-mode="fall"]) .top,
+.hud:is([data-mode="still"], [data-mode="leap"], [data-mode="fall"], [data-mode="rise"], [data-mode="dark"])
+  .foot,
 .hud:not([data-mode="shelf"]) :is(.leave, .volume) {
   opacity: 0;
   visibility: hidden;
@@ -587,7 +687,27 @@ textarea:focus-visible,
   max-width: 1180px;
 }
 
+.reader > header {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+}
+
+.reader .action {
+  justify-self: start;
+}
+
+.reader .action:focus-visible {
+  outline-color: var(--paper-light);
+}
+
+.tools {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .reader h2 {
+  text-align: center;
   font: 1.15rem/1.2 "IM Fell DW Pica", serif;
   color: var(--paper);
 }
@@ -820,6 +940,28 @@ body:has(.reader[open]) .hud {
     align-items: stretch;
   }
 
+  .reader > header {
+    display: flex;
+    justify-content: flex-start;
+  }
+
+  .tools {
+    flex-direction: column;
+  }
+
+  .tools button:last-child {
+    order: -1;
+  }
+
+  .reader .action {
+    order: 1;
+    flex-direction: column;
+    gap: 0;
+    padding: 3px 5px 5px;
+    font-size: 1rem;
+    line-height: 1.1;
+  }
+
   .reader > header,
   .reader > footer,
   .jump {
@@ -834,15 +976,11 @@ body:has(.reader[open]) .hud {
   }
 
   .reader header h2 {
-    order: 1;
+    order: 2;
     flex: none;
     width: 62px;
     font-size: 1rem;
     text-align: center;
-  }
-
-  .reader header button:last-child {
-    order: -1;
   }
 
   .jump {
@@ -875,5 +1013,50 @@ body:has(.reader[open]) .hud {
 
   .panel button.wide {
     padding-block: 4px 5px;
+  }
+}
+
+@media (max-width: 620px) {
+  .reader > header {
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 0;
+  }
+
+  .reader h2 {
+    grid-area: 1 / 1 / 2 / 3;
+  }
+}
+
+/* a phone on its side */
+@media (max-height: 480px) {
+  .map {
+    width: 148px;
+    height: 105px;
+  }
+
+  .hud .foot {
+    display: grid;
+    grid-template: "offers compass room" / 1fr auto 1fr;
+    align-items: end;
+    gap: 10px;
+    padding: 0 var(--safe-r) 0 var(--safe-l);
+  }
+
+  .offers {
+    grid-area: offers;
+    justify-self: end;
+    padding: 0;
+  }
+
+  .compass {
+    grid-area: compass;
+  }
+
+  .foot .plaque {
+    grid-area: room;
+  }
+
+  .hud[data-mode="shelf"] .plaque {
+    visibility: hidden;
   }
 }

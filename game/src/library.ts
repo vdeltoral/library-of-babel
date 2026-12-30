@@ -16,7 +16,8 @@ export type Goal = Shelfmark & {
 export type Origin = {
   /** `@id`, or nothing for rooms counted from the start of the library. */
   anchor: string | null;
-  /** First and last digits of its number. */
+  /** How many digits its number has, and the first and last of them. */
+  length: number;
   head: string;
   tail: bigint;
   goal?: Goal;
@@ -26,6 +27,7 @@ export type Room = { origin: Origin; offset: bigint };
 
 const DIGITS = 12;
 const WRAP = 32n ** BigInt(DIGITS);
+const LAST_LENGTH = 1311999;
 /** The room before the first one ends in these digits. */
 const LAST_TAIL = "cpj6cpj6cpj6";
 
@@ -34,7 +36,7 @@ const parse32 = (text: string) =>
 
 const mod = (a: bigint, n: bigint) => ((a % n) + n) % n;
 
-export const START: Origin = { anchor: null, head: "", tail: 0n };
+export const START: Origin = { anchor: null, length: 0, head: "", tail: 0n };
 
 /** What a room's furniture and books are drawn from. */
 export const seedOf = ({ origin, offset }: Room): bigint =>
@@ -55,6 +57,58 @@ export const nameOf = (room: Room): string => {
   const tail = seedOf(room).toString(32).padStart(DIGITS, "0");
   return `${origin.head.slice(0, 5)}…${tail.slice(-5)}`;
 };
+
+export const titleOf = ({ wall, shelf, book }: Shelfmark) =>
+  `Wall ${wall}, Shelf ${shelf}, Book ${book}`;
+
+/** The last digits of a room's number, which differ between neighbours. */
+export const tailOf = (room: Room, digits: number): string => {
+  const { origin, offset } = room;
+  if (origin.anchor === null && offset > 0n)
+    return offset.toString(32).slice(-digits);
+  return seedOf(room).toString(32).padStart(DIGITS, "0").slice(-digits);
+};
+
+/** About how many digits the number of a room has, and how it starts. */
+const size = ({ origin, offset }: Room): [number, string] => {
+  if (origin.anchor !== null) return [origin.length, origin.head];
+  if (offset <= 0n) return [LAST_LENGTH, "1j6cpj6c"];
+  const digits = offset.toString(32);
+  return [digits.length, digits.slice(0, 8)];
+};
+
+export type Distance = {
+  up: boolean;
+  /** Rooms along the row and floors, where they can be counted. */
+  steps?: { columns: number; floors: number };
+  /** The number of rooms in between: exactly, or how many digits it has. */
+  rooms?: bigint;
+  digits: number;
+};
+
+/** The way from one room to another. */
+export function between(from: Room, to: Room): Distance {
+  if (from.origin.anchor === to.origin.anchor) {
+    const rooms = to.offset - from.offset;
+    const half = ROOMS_PER_FLOOR / 2n;
+    const floors = (rooms + (rooms < 0n ? -half : half)) / ROOMS_PER_FLOOR;
+    return {
+      up: rooms > 0n,
+      steps: {
+        columns: Number(rooms - floors * ROOMS_PER_FLOOR),
+        floors: Number(floors),
+      },
+      rooms: rooms < 0n ? -rooms : rooms,
+      digits: 0,
+    };
+  }
+  const [a, headA] = size(from);
+  const [b, headB] = size(to);
+  return {
+    up: a === b ? headB > headA : b > a,
+    digits: Math.floor(Math.max(a, b) * Math.log10(32)),
+  };
+}
 
 export const roomAt = (room: Room, column: number, floor: number): Room => ({
   origin: room.origin,
@@ -115,8 +169,8 @@ type Described = {
 
 const origins = new Map<string, Origin>();
 
-const remember = ({ room, head, tail, goal }: Described): Room => {
-  const origin = { anchor: room, head, tail: parse32(tail), goal };
+const remember = ({ room, length, head, tail, goal }: Described): Room => {
+  const origin = { anchor: room, length, head, tail: parse32(tail), goal };
   origins.set(room, origin);
   return { origin, offset: 0n };
 };

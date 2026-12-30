@@ -287,6 +287,77 @@ export class Sound {
     });
   }
 
+  /** An arm through the air. */
+  swing(at = this.now): void {
+    this.puff(at + 0.16, {
+      from: 420,
+      to: 1500,
+      q: 1.1,
+      gain: 0.11,
+      attack: 0.12,
+      decay: 0.16,
+    });
+  }
+
+  /** Pages in the wind, further and further down. */
+  flutter(seconds: number, at = this.now): void {
+    for (let t = 0; t < seconds; t += 0.082 + Math.random() * 0.02) {
+      const far = t / seconds;
+      this.puff(at + t, {
+        from: 2300 - 1500 * far,
+        to: 1300 - 800 * far,
+        q: 0.9,
+        gain: 0.12 * Math.pow(1 - far, 1.6),
+        attack: 0.008,
+        decay: 0.04,
+        wet: 0.2 + 1.2 * far,
+      });
+    }
+  }
+
+  /** Iron on iron, high above. */
+  clank(at = this.now): void {
+    for (const [ratio, gain] of [
+      [1, 0.09],
+      [2.76, 0.05],
+      [5.4, 0.022],
+    ])
+      this.knock(at, 520 * ratio, gain, 0.16, 1.4);
+    this.puff(at, {
+      from: 3800,
+      to: 2400,
+      q: 2,
+      gain: 0.12,
+      decay: 0.04,
+      wet: 1,
+    });
+    this.knock(at + 0.11, 610, 0.035, 0.1, 1.2);
+  }
+
+  /** A book catches fire: a gust, then crackling. */
+  burn(at = this.now): void {
+    this.puff(at, {
+      type: "lowpass",
+      from: 260,
+      to: 900,
+      gain: 0.34,
+      attack: 0.16,
+      decay: 0.7,
+      wet: 0.3,
+    });
+    for (let i = 0; i < 46; i++) {
+      const t = Math.pow(Math.random(), 1.4) * 3.2;
+      this.puff(at + 0.1 + t, {
+        from: 1400 + Math.random() * 3600,
+        q: 2.4,
+        gain: (0.05 + Math.random() * 0.13) * (1 - t / 3.6),
+        attack: 0.001,
+        decay: 0.008 + Math.random() * 0.022,
+        wet: 0.25,
+      });
+    }
+  }
+
   wind(on: boolean): void {
     if (this.context)
       this.windGain.gain.setTargetAtTime(

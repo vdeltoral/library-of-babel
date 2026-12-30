@@ -5,6 +5,8 @@ import { View } from "./camera";
 import { Cells } from "./cells";
 import { Books } from "./render/books";
 import { Cards } from "./render/cards";
+import { Gold } from "./render/gold";
+import { hallMeshes } from "./render/hall";
 import { DARK, shared } from "./render/ink";
 import { Librarian } from "./render/librarian";
 import { lineMaterial } from "./render/lines";
@@ -20,8 +22,18 @@ export class Stage {
   readonly cells = new Cells();
   readonly books: Books;
   readonly librarian: Librarian;
+  readonly reflection: Librarian;
+  /** Borders of the bookcase and the book that were looked for, and of the
+   * book that is pointed at. */
+  readonly gold = {
+    wall: new Gold(0.55, 0.05),
+    book: new Gold(0.075, 0.011),
+    pointed: new Gold(0.05, 0.008),
+  };
   /** 1 is the usual circle of light, 0 is dark, more shows everything. */
   iris = 0;
+  /** The black circle of old films: 1 is open, 0 is closed. */
+  film = 1;
   private readonly scene = new THREE.Scene();
   private quality = 1;
   private slow = 0;
@@ -33,22 +45,29 @@ export class Stage {
 
     const { cells, scene } = this;
     const shell = buildShell();
-    for (const [geometry, material] of [
+    for (const [geometry, ...materials] of [
       [shell.floor, shellMaterial(t.floor, t.boards)],
-      [shell.cut, cutoutMaterial(t.walls)],
+      [shell.cut, cutoutMaterial(t.walls), cutoutMaterial(t.walls, true)],
       [shell.lines.build(), lineMaterial()],
     ] as const) {
       cells.attach(geometry, 1);
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.frustumCulled = false;
-      scene.add(mesh);
+      materials.forEach((material, ghost) => {
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.frustumCulled = false;
+        mesh.renderOrder = ghost ? 6 : 0;
+        scene.add(mesh);
+      });
     }
     this.books = new Books(cells, t.spines);
     this.librarian = new Librarian(t.librarian);
+    this.reflection = new Librarian(t.librarian, t.walls);
     scene.add(
-      this.books.mesh,
+      ...this.books.meshes,
+      ...hallMeshes(cells, t),
       ...new Cards(cells, t.props).meshes,
-      ...this.librarian.meshes
+      ...this.librarian.meshes,
+      ...this.reflection.meshes,
+      ...Object.values(this.gold).map(({ mesh }) => mesh)
     );
   }
 
@@ -93,6 +112,16 @@ export class Stage {
       IRIS * scale * (this.iris + open * 3) -
         (1 - Math.min(1, this.iris)) * IRIS_EDGE * scale,
       IRIS_EDGE * scale
+    );
+    const fx = x * ratio;
+    const fy = (view.height - y) * ratio;
+    const w = view.width * ratio;
+    const h = view.height * ratio;
+    const corner = Math.hypot(Math.max(fx, w - fx), Math.max(fy, h - fy));
+    shared.uFilm.value.set(
+      fx,
+      fy,
+      this.film >= 1 ? 1e6 : this.film * corner - 2
     );
     this.renderer.render(this.scene, view.camera);
   }

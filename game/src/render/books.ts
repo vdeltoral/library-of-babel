@@ -25,6 +25,7 @@ const vertex = String.raw`
   uniform vec4 uPages;
   uniform vec4 uPicked;  // instance, how far it is pulled out, lift, hidden
   uniform vec2 uSought;  // instance, strength
+  uniform float uGone;   // the instance that was taken away
   out vec2 vUv;
   flat out float vFace;
   flat out float vTint;
@@ -50,6 +51,11 @@ const vertex = String.raw`
     place(CENTRE[wall] + RIGHT[wall] * (iPlace.x + q.x)
           + NORMAL[wall] * depth + vec3(0.0, iPlace.y + q.y + lift, 0.0), iSize.w);
     if (picked && uPicked.w > 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    if (abs(id - uGone) < 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+#ifdef GHOST
+    // from behind, a spine is all there is to a book
+    if (aFace.x > 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+#endif
 
     vFace = aFace.x;
     vTint = iTint;
@@ -157,9 +163,10 @@ function box(): THREE.InstancedBufferGeometry {
 const SPINES = art.spines.rects.map((rect) => uvOf(rect, art.spines.size));
 
 export class Books implements Filled {
-  readonly mesh: THREE.Mesh;
+  readonly meshes: THREE.Mesh[];
   readonly picked = new THREE.Vector4(-1, 0, 0, 0);
   readonly sought = new THREE.Vector2(-1, 0);
+  readonly gone = { value: -1 };
   private readonly parts: [
     THREE.InstancedBufferAttribute,
     (book: Book, wall: number) => number[]
@@ -188,24 +195,25 @@ export class Books implements Filled {
     cells.attach(geometry, ROOM_BOOKS);
     cells.add(this);
 
-    this.mesh = new THREE.Mesh(
-      geometry,
-      inkMaterial({
-        vertex,
-        fragment,
-        uniforms: {
-          tSpines: { value: spines },
-          uPages: {
-            value: new THREE.Vector4(
-              ...uvOf(art.spines.pages, art.spines.size)
-            ),
-          },
-          uPicked: { value: this.picked },
-          uSought: { value: this.sought },
-        },
-      })
-    );
-    this.mesh.frustumCulled = false;
+    const uniforms = {
+      tSpines: { value: spines },
+      uPages: {
+        value: new THREE.Vector4(...uvOf(art.spines.pages, art.spines.size)),
+      },
+      uPicked: { value: this.picked },
+      uSought: { value: this.sought },
+      uGone: this.gone,
+    };
+    this.meshes = [false, true].map((ghost) => {
+      const side = ghost ? THREE.DoubleSide : THREE.FrontSide;
+      const mesh = new THREE.Mesh(
+        geometry,
+        inkMaterial({ vertex, fragment, uniforms, ghost, side })
+      );
+      mesh.frustumCulled = false;
+      mesh.renderOrder = ghost ? 6 : 0;
+      return mesh;
+    });
   }
 
   fill(slot: number, { room }: Cell): void {

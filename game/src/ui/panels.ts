@@ -1,6 +1,6 @@
 /* Search and bookmarks. */
 
-import { Place, SearchMode } from "../library";
+import { Place, SearchMode, titleOf } from "../library";
 import { h, iconButton, modal } from "./dom";
 
 const MODES: [SearchMode, string][] = [
@@ -105,9 +105,7 @@ export const addBookmark = (bookmark: Bookmark) =>
   save([bookmark, ...load().filter((other) => !same(other, bookmark))]);
 
 const describe = ({ mark, page }: Place) =>
-  mark
-    ? `Wall ${mark.wall}, shelf ${mark.shelf}, book ${mark.book}, page ${page}`
-    : "";
+  mark ? `${titleOf(mark)}, Page ${page}` : "";
 
 export function bookmarkPanel(
   go: (place: Place) => void,
