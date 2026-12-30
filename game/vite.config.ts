@@ -63,14 +63,6 @@ function standalone(): Plugin {
       }
       return null;
     },
-    generateBundle() {
-      this.emitFile({
-        type: "asset",
-        fileName: "_headers",
-        source:
-          "/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n",
-      });
-    },
     transformIndexHtml: (html) =>
       html.replace(
         '<a href="/text">Text version</a>',
