@@ -17,8 +17,6 @@ const LAMPS = [
 const PAGES = 7;
 
 export class Menu {
-  /** Nothing of the game can be seen. */
-  covers = true;
   isOpen = true;
   private readonly list = h("nav", { "aria-label": "Main menu" });
   private readonly root: HTMLElement;
@@ -92,11 +90,10 @@ export class Menu {
     this.root.classList.add("ready");
     this.root.inert = false;
     (this.list.firstElementChild as HTMLElement).focus({ preventScroll: true });
-    setTimeout(() => (this.covers = this.isOpen), 500);
   }
 
   close(): void {
-    this.isOpen = this.covers = false;
+    this.isOpen = false;
     this.root.classList.add("gone");
     this.root.inert = true;
     (document.activeElement as HTMLElement | null)?.blur();
@@ -158,7 +155,9 @@ export function settingsPanel(sound: Sound): () => void {
       const change = full.checked
         ? root.requestFullscreen()
         : document.exitFullscreen();
-      change.catch(() => undefined);
+      change.catch(() => {
+        full.checked = !!document.fullscreenElement;
+      });
     });
     document.addEventListener("fullscreenchange", () => {
       full.checked = !!document.fullscreenElement;

@@ -10,6 +10,7 @@ import {
   titleOf,
   Volume,
 } from "../library";
+import { preference, savePreference } from "../save";
 import { Sound } from "../sound";
 import { findWords, loadWords, Range } from "../words";
 import { h, icon, iconButton, modal, toast } from "./dom";
@@ -21,14 +22,14 @@ const FONT = '"IM Fell DW Pica"';
 
 export type ReaderActions = {
   share(): void;
-  bookmark(): void;
+  bookmark(room: Room): void;
   /** Take the book along. */
-  carry(): void;
+  carry(page: number): void;
   /** Take it along with all books of its shelf. */
-  carryShelf(): void;
+  carryShelf(page: number): void;
   /** Send the book in the arm back to its shelf. */
   giveBack(): void;
-  turned(page: number): void;
+  turned(page: number, carried: boolean): void;
   closed(): void;
 };
 
@@ -51,7 +52,7 @@ function typeset(
 ): void {
   const width = into.clientWidth;
   const height = into.clientHeight;
-  if (!width || !height) return;
+  if (width < 8 || !height) return;
   canvas.font = `100px ${FONT}`;
 
   // the library's own lines have 80 letters: keep them where they fit
@@ -176,7 +177,8 @@ export class Reader {
   private readonly forward: HTMLButtonElement;
   private volume: Volume | null = null;
   private mark: Mark;
-  private highlights = localStorage.getItem(KEY) === "on";
+  private highlights = preference(KEY) === "on";
+  private carried = false;
   private page = 1;
   private turning = false;
   private request = 0;
@@ -213,7 +215,7 @@ export class Reader {
         submit: (e) => {
           e.preventDefault();
           const page = Number(this.input.value);
-          this.input.blur();
+          this.dialog.focus({ preventScroll: true });
           this.jump(page);
         },
       },
@@ -247,7 +249,9 @@ export class Reader {
         h(
           "div",
           { class: "tools" },
-          iconButton("bookmark", "Bookmark", actions.bookmark),
+          iconButton("bookmark", "Bookmark", () => {
+            if (this.volume) actions.bookmark(this.volume.room);
+          }),
           iconButton("share", "Share", actions.share),
           iconButton("close", "Close", () => this.dialog.close(), "Esc")
         )
@@ -263,6 +267,7 @@ export class Reader {
     );
     this.words.ariaPressed = `${this.highlights}`;
     this.dialog.addEventListener("close", () => {
+      this.resetLeaf();
       this.volume = null;
       actions.closed();
     });
@@ -293,7 +298,7 @@ export class Reader {
       }
     });
     addEventListener("resize", () => {
-      if (this.volume) void this.show(this.page);
+      if (this.dialog.open) void this.draw();
     });
   }
 
@@ -307,23 +312,26 @@ export class Reader {
     at: Shelfmark,
     page: number,
     mark: Mark | undefined,
-    carried: boolean
+    source: "shelf" | "carried" | "lost"
   ): void {
     this.volume = new Volume(room, at);
     this.mark = mark;
     this.title.textContent = titleOf(at);
+    const carried = source === "carried";
+    this.carried = carried;
+    this.carry.hidden = source === "lost";
     this.carry.replaceChildren(
       icon(carried ? "volume" : "take"),
       h("span", {}, carried ? "Put back" : "Take")
     );
     this.carry.onclick = () => {
       if (carried) this.actions.giveBack();
-      else this.actions.carry();
+      else this.actions.carry(this.page);
       this.dialog.close();
     };
-    this.whole.hidden = carried;
+    this.whole.hidden = source !== "shelf";
     this.whole.onclick = () => {
-      this.actions.carryShelf();
+      this.actions.carryShelf(this.page);
       this.dialog.close();
     };
     for (const side of [this.left, this.right]) {
@@ -337,10 +345,16 @@ export class Reader {
     void this.show(page);
   }
 
+  /** A right-hand page is still the page to bookmark or reopen on a phone. */
+  private get first(): number {
+    return this.spread ? this.page - ((this.page - 1) % 2) : this.page;
+  }
+
   private numbers(): void {
-    this.input.value = `${this.page}`;
-    this.back.disabled = this.page <= 1;
-    this.forward.disabled = this.page + (this.spread ? 1 : 0) >= PAGES;
+    if (document.activeElement !== this.input)
+      this.input.value = `${this.page}`;
+    this.back.disabled = this.first <= 1;
+    this.forward.disabled = this.first + (this.spread ? 1 : 0) >= PAGES;
   }
 
   private async fill(target: Sheet, page: number): Promise<void> {
@@ -349,8 +363,10 @@ export class Reader {
       target.number.textContent = "";
       return;
     }
+    const { request } = this;
     const text = await this.volume.page(page);
     const words = this.highlights ? await loadWords().catch(() => null) : null;
+    if (request !== this.request) return;
     target.number.textContent = `${page}`;
     typeset(
       target.text,
@@ -361,30 +377,44 @@ export class Reader {
     );
   }
 
+  private resetLeaf(): void {
+    this.request++;
+    this.turning = false;
+    this.leaf.hidden = true;
+    this.leaf.style.visibility = "";
+    for (const animation of this.leaf.getAnimations()) animation.cancel();
+  }
+
   private async show(page: number): Promise<void> {
-    const { volume, spread } = this;
-    const request = ++this.request;
-    this.page = spread ? page - ((page - 1) % 2) : page;
+    const { volume } = this;
+    if (!volume) return;
+    this.page = page;
+    this.actions.turned(page, this.carried);
+    const place = { room: addressOf(volume.room), mark: volume.mark, page };
+    this.reference.href = `/fullref.html#${formatPlace(place)}`;
+    await this.draw();
+  }
+
+  private async draw(): Promise<void> {
+    this.resetLeaf();
+    const { volume, spread, request, first } = this;
+    if (!volume) return;
     this.dialog.classList.toggle("spread", spread);
     this.numbers();
-    this.actions.turned(page);
-    if (volume) {
-      const place = { room: addressOf(volume.room), mark: volume.mark, page };
-      this.reference.href = `/fullref.html#${formatPlace(place)}`;
-    }
     this.book.classList.add("waiting");
     try {
       await document.fonts.load(`20px ${FONT}`);
+      if (request !== this.request) return;
       if (spread)
         await Promise.all([
-          this.fill(this.left, this.page),
-          this.fill(this.right, this.page + 1),
+          this.fill(this.left, first),
+          this.fill(this.right, first + 1),
         ]);
-      else await this.fill(this.right, this.page);
-      volume?.prepare(this.page + 2);
-      volume?.prepare(this.page - 1);
+      else await this.fill(this.right, first);
+      volume.prepare(first + (spread ? 2 : 1));
+      volume.prepare(first - 1);
     } catch (e) {
-      toast((e as Error).message);
+      if (request === this.request) toast((e as Error).message);
     }
     if (request === this.request) this.book.classList.remove("waiting");
   }
@@ -400,21 +430,19 @@ export class Reader {
     }
     this.highlights = on;
     this.words.ariaPressed = `${on}`;
-    try {
-      localStorage.setItem(KEY, on ? "on" : "off");
-    } catch {
-      // no space left, or not allowed
-    }
+    savePreference(KEY, on ? "on" : "off");
+    if (!this.volume || this.turning) return;
+    const { request } = this;
     const { scrollTop } = this.right.text;
     await Promise.all(
       this.spread
         ? [
-            this.fill(this.left, this.page),
-            this.fill(this.right, this.page + 1),
+            this.fill(this.left, this.first),
+            this.fill(this.right, this.first + 1),
           ]
         : [this.fill(this.right, this.page)]
     ).catch((e: Error) => toast(e.message));
-    this.right.text.scrollTop = scrollTop;
+    if (request === this.request) this.right.text.scrollTop = scrollTop;
   }
 
   private jump(page: number): void {
@@ -426,8 +454,9 @@ export class Reader {
 
   private async turn(direction: 1 | -1): Promise<void> {
     if (this.turning || !this.volume) return;
-    const next = this.page + direction * (this.spread ? 2 : 1);
+    const next = this.first + direction * (this.spread ? 2 : 1);
     if (next < 1 || next > PAGES) return;
+    const request = ++this.request;
     this.turning = true;
     try {
       this.sound.page();
@@ -435,13 +464,11 @@ export class Reader {
         await (this.spread
           ? this.turnLeaf(this.volume, direction, next)
           : this.slideLeaf(this.volume, direction, next));
-      await this.show(next);
+      if (request === this.request) await this.show(next);
     } catch (e) {
+      if (request !== this.request) return;
+      this.resetLeaf();
       toast((e as Error).message);
-    } finally {
-      this.leaf.hidden = true;
-      this.leaf.style.visibility = "";
-      this.turning = false;
     }
   }
 
@@ -451,31 +478,27 @@ export class Reader {
     direction: 1 | -1,
     next: number
   ): Promise<void> {
-    const { leaf } = this;
+    const { leaf, request, first } = this;
     const forward = direction > 0;
     leaf.style.visibility = "hidden";
     leaf.hidden = false;
     await Promise.all([
-      this.fill(this.leafFront, forward ? this.page + 1 : next + 1),
-      this.fill(this.leafBack, forward ? next : this.page),
+      this.fill(this.leafFront, forward ? first + 1 : next + 1),
+      this.fill(this.leafBack, forward ? next : first),
       volume.page(Math.min(next + 1, PAGES)),
       volume.page(next),
     ]);
-    leaf.style.visibility = "";
-    void (forward
+    if (request !== this.request) return;
+    await (forward
       ? this.fill(this.right, next + 1)
       : this.fill(this.left, next));
+    if (request !== this.request) return;
+    leaf.style.visibility = "";
     const angles = forward ? [0, -180] : [-180, 0];
     await leaf.animate(
       angles.map((angle) => ({ transform: `rotateY(${angle}deg)` })),
       { duration: 520, easing: "cubic-bezier(.45,.05,.35,1)", fill: "both" }
     ).finished;
-    // fill the pages below before the leaf goes away
-    await Promise.all([
-      this.fill(this.left, next),
-      this.fill(this.right, next + 1),
-    ]);
-    for (const animation of leaf.getAnimations()) animation.cancel();
   }
 
   /** A single page slides off the pile, or back onto it. */
@@ -484,15 +507,18 @@ export class Reader {
     direction: 1 | -1,
     next: number
   ): Promise<void> {
-    const { leaf } = this;
+    const { leaf, request } = this;
     const forward = direction > 0;
     leaf.style.visibility = "hidden";
     leaf.hidden = false;
     await volume.page(next);
+    if (request !== this.request) return;
     await this.fill(this.leafFront, forward ? this.page : next);
+    if (request !== this.request) return;
     if (forward) this.leafFront.text.scrollTop = this.right.text.scrollTop;
     leaf.style.visibility = "";
     if (forward) await this.fill(this.right, next);
+    if (request !== this.request) return;
     const frames = [
       { transform: "none" },
       { transform: "translateX(-112%) rotate(-4deg)" },
@@ -502,7 +528,5 @@ export class Reader {
       easing: forward ? "ease-in" : "ease-out",
       fill: "both",
     }).finished;
-    await this.fill(this.right, next);
-    for (const animation of leaf.getAnimations()) animation.cancel();
   }
 }

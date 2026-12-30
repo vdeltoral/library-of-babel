@@ -146,11 +146,16 @@ export const urlOf = (place: Place): string => {
   return text.length > LONGEST_PATH ? `/#${text}` : `/at/${text}`;
 };
 
-export const placeOf = ({ pathname, hash }: Location): Place | null => {
-  if (pathname.startsWith("/at/"))
-    return parsePlace(decodeURIComponent(pathname.slice(4)));
-  return hash.length > 1 ? parsePlace(hash.slice(1)) : null;
-};
+function fromLink(text: string): Place | null {
+  try {
+    return parsePlace(decodeURIComponent(text).toLowerCase());
+  } catch {
+    return null; // incomplete percent escape
+  }
+}
+
+export const placeOf = ({ pathname, hash }: Location): Place | null =>
+  fromLink(pathname.startsWith("/at/") ? pathname.slice(4) : hash.slice(1));
 
 export function parsePlace(text: string): Place | null {
   const match =
@@ -170,13 +175,11 @@ export function parsePlace(text: string): Place | null {
 export const placeNamed = (text: string): Place | null => {
   let name = text.trim();
   const link = /\/(?:at\/|#)([^/?#]+)$/.exec(name);
-  if (link) name = decodeURIComponent(link[1]);
-  else {
-    name = name.toLowerCase().replace(/^room\b|\s/g, "");
-    // rooms are numbered from 1
-    if (/^(-|0+$)/.test(name)) return null;
-  }
-  return parsePlace(name.toLowerCase());
+  if (link) return fromLink(link[1]);
+  name = name.toLowerCase().replace(/^room\b|\s/g, "");
+  // rooms are numbered from 1
+  if (/^(-|0+$)/.test(name)) return null;
+  return parsePlace(name);
 };
 
 type Described = {

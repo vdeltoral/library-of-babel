@@ -1024,6 +1024,7 @@ textarea:focus-visible,
 
 .choice {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
 }
 
@@ -1361,7 +1362,7 @@ body:has(.reader[open]) .hud {
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 620px) {
+@media (max-width: 620px) and (min-height: 481px) {
   .hud nav {
     flex-direction: column;
   }
@@ -1382,6 +1383,39 @@ body:has(.reader[open]) .hud {
 
   .folio {
     display: none;
+  }
+
+  .choice button.wide {
+    flex: auto;
+    padding-inline: 10px;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 620px) and (max-height: 680px) {
+  .hud nav {
+    gap: 6px;
+  }
+
+  .hud nav button {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (max-width: 620px) and (min-height: 481px) and (max-height: 620px) {
+  .hud nav {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .map {
+    width: 162px;
+    height: 115px;
+  }
+
+  .hud .offers {
+    bottom: calc(var(--safe-b) + 169px);
   }
 }
 
@@ -1477,7 +1511,7 @@ body:has(.reader[open]) .hud {
   }
 }
 
-@media (max-width: 620px) {
+@media (max-width: 620px) and (min-height: 521px) {
   .reader > header {
     grid-template-columns: 1fr auto;
     gap: 8px;
@@ -1506,7 +1540,7 @@ body:has(.reader[open]) .hud {
 }
 
 /* no room for the names of these two */
-@media (max-width: 760px), (max-height: 480px) {
+@media (max-width: 880px), (max-height: 520px) {
   .reader footer .action {
     justify-content: center;
     width: 50px;
@@ -1549,20 +1583,56 @@ body:has(.reader[open]) .hud {
   }
 }
 
+@media (max-width: 350px), (max-height: 350px) {
+  .reader button.icon,
+  .reader footer .action {
+    width: 42px;
+    height: 42px;
+  }
+
+  .reader .action {
+    gap: 4px;
+    font-size: 1rem;
+  }
+
+  .reader footer,
+  .turns {
+    gap: 4px;
+  }
+}
+
 /* a phone on its side */
 @media (max-height: 480px) {
   .map {
     width: 162px;
     height: 115px;
   }
-}
 
-/* room for the map next to what can be done */
-@media (min-width: 621px) and (max-width: 1000px) {
   .hud .offers {
     left: auto;
     right: 0;
     translate: none;
+    max-width: calc(100vw - 272px);
+    justify-content: flex-end;
+  }
+
+  .hud .action {
+    min-height: 44px;
+    padding: 3px 8px;
+    gap: 4px;
+    font-size: 1rem;
+  }
+
+  .hud .action img {
+    width: 32px;
+    height: 32px;
+  }
+}
+
+/* room for the map next to what can be done */
+@media (min-width: 621px) and (min-height: 481px) {
+  .hud .offers {
+    translate: max(-50%, 390px - 50vw) 0;
     max-width: calc(100vw - 390px);
     justify-content: flex-end;
   }

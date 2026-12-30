@@ -64,9 +64,9 @@ async function begin() {
   prepareEngine();
   const saved = loadGame();
   const address = placeOf(location);
+  const at = address ?? saved?.place;
   let fault = "";
   const firstRoom = async () => {
-    const at = address ?? saved?.place;
     if (!at) return randomNearbyRoom();
     try {
       return await openRoom(at.room);
@@ -103,9 +103,13 @@ async function begin() {
 
   const share = async () => {
     const url = location.origin + urlOf(place);
-    if ("share" in navigator && matchMedia("(pointer: coarse)").matches) {
-      await navigator.share({ url }).catch(() => undefined);
-      return;
+    if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+      try {
+        await navigator.share({ url });
+        return;
+      } catch (e) {
+        if ((e as Error).name === "AbortError") return;
+      }
     }
     try {
       await navigator.clipboard.writeText(url);
@@ -118,17 +122,16 @@ async function begin() {
   const reader = new Reader(
     {
       share: () => void share(),
-      bookmark: () => {
-        try {
-          addBookmark({ ...place, name: nameOf(game.room) });
+      bookmark: (from) => {
+        if (addBookmark({ ...place, name: nameOf(from) }))
           toast("Bookmark added");
-        } catch {
-          toast("Bookmark storage full");
-        }
       },
-      turned: (page) => visit({ ...place, page }),
-      carry: () => game.carry(),
-      carryShelf: () => game.carryShelf(),
+      turned: (page, carried) => {
+        if (carried) game.carried[game.carried.length - 1].page = page;
+        visit({ ...place, page });
+      },
+      carry: (page) => game.carry(page),
+      carryShelf: (page) => game.carryShelf(page),
       giveBack: () => game.giveBack(),
       closed: () => {
         game.putBack();
@@ -142,6 +145,7 @@ async function begin() {
   const play = () => {
     playing = true;
     menu.close();
+    hud.pause(false);
     game.start();
     if (fault) toast(fault);
     fault = "";
@@ -200,10 +204,9 @@ async function begin() {
     read: () => {
       const { carried } = game;
       if (!carried.length) return;
-      const { room: from, mark, goal } = carried[carried.length - 1];
-      const page = goal?.page ?? 1;
+      const { room: from, mark, goal, page } = carried[carried.length - 1];
       visit({ room: addressOf(from), mark, page });
-      reader.open(from, mark, page, goal?.mark, true);
+      reader.open(from, mark, page, goal?.mark, "carried");
     },
     throwBook: () => void game.throwBook(),
     burn: () => void game.burnBook(),
@@ -221,19 +224,26 @@ async function begin() {
     sound,
     {
       moved: (at) => {
-        visit({ room: addressOf(at) });
+        if (playing) visit({ room: addressOf(at) });
         showRoom(at);
       },
       offers: (offer) => hud.setOffer(offer),
       mode: (mode) => hud.setMode(mode),
       pointed: (mark) => hud.point(mark),
-      take: (mark) => {
+      take: (mark, lost) => {
         const goal = game.goalAt(mark);
         const page = goal?.page ?? 1;
         visit({ room: place.room, mark, page });
         // the book leaves the shelf first
         setTimeout(
-          () => reader.open(game.room, mark, page, goal?.mark, false),
+          () =>
+            reader.open(
+              game.room,
+              mark,
+              page,
+              goal?.mark,
+              lost ? "lost" : "shelf"
+            ),
           230
         );
       },
@@ -248,18 +258,25 @@ async function begin() {
   for (const [at, books] of saved?.lost ?? [])
     game.lost.set(at, new Set(books));
 
-  const resize = () => stage.resize(innerWidth, innerHeight);
+  const resize = () => {
+    stage.resize(innerWidth, innerHeight);
+    if (document.querySelector("dialog[open]")) stage.render(0);
+  };
   addEventListener("resize", resize);
   resize();
-  const goal = address && !fault ? goalOf(room, address) : undefined;
+  const goal = at && !fault ? goalOf(room, at) : undefined;
   game.place(room, goal);
+  hud.pause(true);
 
   let last = performance.now();
   let frames = 0;
+  let paused = false;
   renderer.setAnimationLoop((now) => {
     // behind the menu, only as much as it takes to prepare the picture
-    if (!menu.covers || frames++ < 3)
-      game.update(Math.max(0, now - last) / 1000);
+    const pause = menu.isOpen || !!document.querySelector("dialog[open]");
+    if (pause && !paused) game.input.release();
+    paused = pause;
+    if (frames++ < 3 || !paused) game.update(Math.max(0, now - last) / 1000);
     last = now;
   });
 
@@ -278,13 +295,14 @@ async function begin() {
   /** The menu in the middle of a game. */
   const rest = () => {
     sound.fire(0, 0);
+    hud.pause(true);
     menu.open([{ label: "Continue", choose: play }, ...others], play);
   };
 
   const begins = () => {
     play();
-    visit({ room: addressOf(room) });
-    if (goal) setTimeout(() => game.show(goal), 700);
+    visit(goal && at ? at : { room: addressOf(room) });
+    if (goal) game.show(goal);
   };
   const isLink =
     address &&

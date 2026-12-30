@@ -1,7 +1,14 @@
 /* All sound is made here from noise and oscillators, except the music. */
 
+import { preference, savePreference } from "./save";
+
 const KEY = "babel.volume";
 const MUSIC_KEY = "babel.music";
+
+function level(key: string, fallback: number): number {
+  const value = Number(preference(key) ?? fallback);
+  return value >= 0 && value <= 1 ? value : fallback;
+}
 
 /** A loop with half a second to spare on both sides (`tools/pack_music.sh`). */
 const MUSIC = { url: "/music/lamps.mp3", from: 0.25, seconds: 111, gain: 0.9 };
@@ -19,9 +26,9 @@ type Puff = {
 
 export class Sound {
   /** 0 to 1 */
-  volume = Number(localStorage.getItem(KEY) ?? 1);
+  volume = level(KEY, 1);
   /** 0 to 1, under `volume`. */
-  music = Number(localStorage.getItem(MUSIC_KEY) ?? 0.5);
+  music = level(MUSIC_KEY, 0.5);
   private context: BaseAudioContext | null = null;
   private musicGain!: GainNode;
   private musicAsked = false;
@@ -134,13 +141,14 @@ export class Sound {
 
   setVolume(volume: number): void {
     this.volume = volume;
-    localStorage.setItem(KEY, `${volume}`);
+    savePreference(KEY, `${volume}`);
     if (this.context) this.master.gain.setTargetAtTime(volume, this.now, 0.05);
+    void this.play();
   }
 
   setMusic(music: number): void {
     this.music = music;
-    localStorage.setItem(MUSIC_KEY, `${music}`);
+    savePreference(MUSIC_KEY, `${music}`);
     if (!this.context) return;
     this.musicGain.gain.setTargetAtTime(music * MUSIC.gain, this.now, 0.05);
     void this.play();
@@ -149,7 +157,7 @@ export class Sound {
   /** Load the music once somebody can hear it, and repeat it for ever. */
   async play(): Promise<void> {
     const { context } = this;
-    if (!context || this.musicAsked || !this.music) return;
+    if (!context || this.musicAsked || !this.music || !this.volume) return;
     this.musicAsked = true;
     try {
       const file = await fetch(MUSIC.url);

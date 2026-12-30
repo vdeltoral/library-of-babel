@@ -3,7 +3,7 @@
   books, and carrying one away. The interface around it is in ui/.
 */
 
-import { BOOKS } from "../../src/constants";
+import { BOOKS, SHELVES } from "../../src/constants";
 import { ISO } from "./camera";
 import {
   APOTHEM,
@@ -90,7 +90,12 @@ export type Offer = {
 const NOTHING: Offer = { wall: null, stairs: false, rail: false, fire: false };
 
 /** A book that was taken along. */
-export type Carried = { room: Room; mark: Shelfmark; goal: Goal | null };
+export type Carried = {
+  room: Room;
+  mark: Shelfmark;
+  page: number;
+  goal: Goal | null;
+};
 
 type Flight = {
   /** Seconds until it leaves the hand. */
@@ -128,7 +133,7 @@ export type Watcher = {
   mode(mode: Mode): void;
   /** A book is pointed at, or none. */
   pointed(mark: Shelfmark | null): void;
-  take(mark: Shelfmark): void;
+  take(mark: Shelfmark, lost: boolean): void;
   carries(books: Carried[]): void;
   /** The main menu is asked for. */
   menu(): void;
@@ -333,10 +338,25 @@ export class Game {
 
   /** Every book is on its shelf again. */
   restart(room: Room): void {
+    // A paused climb, throw or visit to the fire belongs to the old game.
+    this.track = [];
+    this.trackDone = () => undefined;
+    this.tweens = [];
+    this.resting = false;
+    this.showing = this.taken = null;
+    this.open = this.opening = this.pullOut = 0;
+    this.point(null);
+    this.clearOffer();
+    this.setMode("still");
+    const { librarian } = this.stage;
+    librarian.mood = "walk";
+    librarian.toss = null;
+    librarian.act = librarian.speed = 0;
+    blaze.value = 1;
     this.lost.clear();
     this.setCarried([]);
     this.goal = null;
-    this.yaw = HOME_YAW;
+    this.eye.yaw = this.yaw = HOME_YAW;
     this.place(room);
   }
 
@@ -554,7 +574,7 @@ export class Game {
       at.z = p.z;
       const moved = Math.hypot(at.x - before.x, at.z - before.z);
       // legs do not run on the spot against a wall
-      librarian.speed = Math.min(librarian.speed, moved / dt + 0.4);
+      if (dt > 0) librarian.speed = Math.min(librarian.speed, moved / dt + 0.4);
       if (this.path.length && moved < 0.2 * wanted * dt) {
         this.stuck += dt;
         if (this.stuck > 0.4) {
@@ -1253,7 +1273,8 @@ export class Game {
   }
 
   leaveShelf(): void {
-    if (this.mode !== "shelf") return;
+    if (this.mode !== "shelf" || this.taken) return;
+    this.showing = null;
     this.opening = 0;
     this.point(null);
     this.setMode("walk");
@@ -1307,6 +1328,7 @@ export class Game {
   }
 
   private point(mark: Shelfmark | null): void {
+    if (mark && this.isLost(this.room, mark)) mark = null;
     const same =
       mark?.wall === this.pointedAt?.wall &&
       mark?.shelf === this.pointedAt?.shelf &&
@@ -1319,16 +1341,17 @@ export class Game {
   }
 
   /** Take the pointed book from the shelf. */
-  take(mark: Shelfmark | null = this.pointedAt): void {
+  take(mark: Shelfmark | null = this.pointedAt, linked = false): void {
     if (!mark || this.mode !== "shelf" || this.taken) return;
-    if (this.isLost(this.room, mark)) return;
+    const lost = this.isLost(this.room, mark);
+    if (lost && !linked) return;
     // the gap that a book in the arm has left
     const held = this.carried.find((book) => isSame(book, this.room, mark));
     if (held) return this.giveBack(held);
     this.point(mark);
     this.taken = mark;
     this.sound.slide();
-    this.watcher.take(mark);
+    this.watcher.take(mark, lost);
   }
 
   /** What is known about a book of this room, if it was looked for. */
@@ -1362,26 +1385,34 @@ export class Game {
   // ---- a book in the arm
 
   /** Take the open book along. */
-  carry(): void {
-    if (this.taken) this.takeAlong([this.taken]);
+  carry(page: number): void {
+    if (this.taken) this.takeAlong([this.taken], page);
   }
 
   /** Take all books of the shelf that the open one is from. */
-  carryShelf(): void {
+  carryShelf(page: number): void {
     if (!this.taken) return;
     const { wall, shelf } = this.taken;
     const marks: Shelfmark[] = [];
     for (let book = 1; book <= BOOKS; book++)
       if (!this.isMissing(this.room, { wall, shelf, book }))
         marks.push({ wall, shelf, book });
-    this.takeAlong(marks);
+    this.takeAlong(marks, page);
   }
 
-  private takeAlong(marks: Shelfmark[]): void {
+  private takeAlong(marks: Shelfmark[], page: number): void {
     const { room } = this;
     this.setCarried([
       ...this.carried,
-      ...marks.map((mark) => ({ room, mark, goal: this.goalAt(mark) })),
+      ...marks.map((mark) => {
+        const goal = this.goalAt(mark);
+        return {
+          room,
+          mark,
+          goal,
+          page: mark.book === this.taken?.book ? page : goal?.page ?? 1,
+        };
+      }),
     ]);
     this.taken = null;
     this.pullOut = 0;
@@ -1610,29 +1641,33 @@ export class Game {
   }
 
   private browse(dx: number, dy: number): void {
-    let { shelf, book } = this.pointedAt ?? { shelf: 3, book: 16 };
-    if (this.pointedAt) {
-      const lost = () =>
-        this.isLost(this.room, { wall: this.wall, shelf, book });
-      const was = book;
-      do book += dx;
-      while (dx && book > 1 && book < BOOKS && lost());
-      if (book < 1 || book > BOOKS || (dx && lost())) book = was;
-      shelf = clamp(shelf - dy, 1, 5);
-    }
-    const mark = { wall: this.wall, shelf, book };
-    if (dy && this.pointedAt) {
-      // the nearest book on the next shelf, not the one with the same number
-      const { t } = this.bookAt(this.pointedAt);
+    const start = this.pointedAt ?? { wall: this.wall, shelf: 3, book: 16 };
+    const mark = { wall: this.wall, shelf: start.shelf, book: start.book };
+    if (this.pointedAt && dx) {
+      do {
+        mark.book += dx;
+        if (mark.book < 1 || mark.book > BOOKS) return;
+      } while (this.isLost(this.room, mark));
+    } else if (this.pointedAt || this.isLost(this.room, mark)) {
+      // Keep the same spot across uneven rows, skipping empty shelves.
+      const { t } = this.bookAt(start);
       let least = Infinity;
-      for (let b = 1; b <= 32; b++) {
-        if (this.isLost(this.room, { ...mark, book: b })) continue;
-        const d = Math.abs(this.bookAt({ ...mark, book: b }).t - t);
-        if (d < least) {
-          least = d;
-          mark.book = b;
+      for (let shelf = 1; shelf <= SHELVES; shelf++) {
+        if (this.pointedAt && (start.shelf - shelf) * dy <= 0) continue;
+        for (let book = 1; book <= BOOKS; book++) {
+          const other = { wall: this.wall, shelf, book };
+          if (this.isLost(this.room, other)) continue;
+          const d =
+            Math.abs(this.bookAt(other).t - t) +
+            CASE_WIDTH * Math.abs(shelf - start.shelf);
+          if (d < least) {
+            least = d;
+            mark.shelf = shelf;
+            mark.book = book;
+          }
         }
       }
+      if (least === Infinity) return;
     }
     this.point(mark);
     const { t, y } = this.bookAt(mark);
@@ -1657,7 +1692,7 @@ export class Game {
     if (this.showing && this.mode === "shelf" && this.open === 1) {
       const mark = this.showing;
       this.showing = null;
-      this.take(mark);
+      this.take(mark, true);
     }
     const { pointedAt } = this;
     if (pointedAt) {

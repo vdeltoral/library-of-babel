@@ -129,6 +129,10 @@ export class Hud {
     document.body.append(this.root);
   }
 
+  pause(paused: boolean): void {
+    this.root.inert = paused;
+  }
+
   setRoom(
     name: string,
     around: { room: Room; column: number; floor: number }[],

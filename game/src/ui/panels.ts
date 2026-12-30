@@ -1,7 +1,13 @@
 /* Search and bookmarks. */
 
-import { Place, SearchMode, titleOf } from "../library";
-import { h, iconButton, modal } from "./dom";
+import {
+  formatPlace,
+  parsePlace,
+  Place,
+  SearchMode,
+  titleOf,
+} from "../library";
+import { h, iconButton, modal, toast } from "./dom";
 
 const MODES: [SearchMode, string][] = [
   ["empty", "On an empty page"],
@@ -136,14 +142,27 @@ const KEY = "babel.bookmarks";
 export const loadBookmarks = (): Bookmark[] => {
   try {
     const list = JSON.parse(localStorage.getItem(KEY) ?? "[]");
-    return Array.isArray(list) ? list : [];
+    if (!Array.isArray(list)) return [];
+    return list.filter(
+      (item) =>
+        typeof item?.name === "string" &&
+        typeof item.room === "string" &&
+        parsePlace(formatPlace(item))
+    );
   } catch {
     return [];
   }
 };
 
-const save = (list: Bookmark[]) =>
-  localStorage.setItem(KEY, JSON.stringify(list));
+function save(list: Bookmark[]): boolean {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(list));
+    return true;
+  } catch {
+    toast("Couldn't save bookmarks");
+    return false;
+  }
+}
 
 const same = (a: Place, b: Place) =>
   a.room === b.room &&
@@ -193,8 +212,10 @@ export function bookmarkPanel(
     list.replaceChildren(...rows);
   };
   const add = () => {
-    addBookmark(here());
-    fill();
+    if (addBookmark(here())) {
+      fill();
+      list.scrollTop = 0;
+    }
   };
   const dialog: HTMLDialogElement = modal(
     "panel bookmarks",
