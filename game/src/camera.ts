@@ -52,13 +52,16 @@ export class View {
   }
 
   /** Fold the walls that face away. */
-  fold(seconds: number): void {
+  fold(seconds: number, climbing: boolean): void {
     const { x, z } = this.toward();
     const up = shared.uUp.value;
     SIDE_NORMALS.forEach((normal, side) => {
       const facing = normal.x * x + normal.z * z;
       let goal = facing > -0.08 ? 1 : 0;
-      if (side === Side.Stairs) goal = facing > -0.3 ? 1 : 0.3;
+      // the alcove goes as one
+      const alcove = side === Side.AlcoveEast || side === Side.AlcoveWest;
+      if (alcove && z < -0.08) goal = 0;
+      if (side === Side.Stairs && climbing) goal = 1;
       const step = 1 - Math.exp(-seconds * 9);
       up[side] += (goal - up[side]) * step;
     });

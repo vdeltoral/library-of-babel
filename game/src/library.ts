@@ -54,7 +54,12 @@ export const addressOf = ({ origin, offset }: Room): string => {
 /** The room's number, or its ends when it is too long to write out. */
 export const nameOf = (room: Room): string => {
   const { origin, offset } = room;
-  if (origin.anchor === null) return offset.toString(32);
+  if (origin.anchor === null) {
+    const digits = offset.toString(32);
+    return digits.length > 16
+      ? `${digits.slice(0, 5)}…${digits.slice(-5)}`
+      : digits;
+  }
   const tail = seedOf(room).toString(32).padStart(DIGITS, "0");
   return `${origin.head.slice(0, 5)}…${tail.slice(-5)}`;
 };
@@ -145,7 +150,7 @@ export const placeOf = ({ pathname, hash }: Location): Place | null => {
 
 export function parsePlace(text: string): Place | null {
   const match =
-    /^(@(?:[0-9a-v]{12}|~[a-z0-9_]+)(?:[+-]\d{1,18})?|-?[0-9a-v]{1,12})(?:\.([1-4])\.([1-5])\.(\d{1,2})(?:\.(\d{1,3}))?)?$/.exec(
+    /^(@(?:[0-9a-v]{12}|~[a-z0-9_]+)(?:[+-]\d{1,18})?|-?[0-9a-v]{1,64})(?:\.([1-4])\.([1-5])\.(\d{1,2})(?:\.(\d{1,3}))?)?$/.exec(
       text
     );
   if (!match) return null;
@@ -156,6 +161,14 @@ export function parsePlace(text: string): Place | null {
   if (mark.book < 1 || mark.book > 32 || p < 1 || p > PAGES) return null;
   return { room, mark, page: p };
 }
+
+/** What someone types or pastes as the name of a room, or a link to one. */
+export const placeNamed = (text: string): Place | null => {
+  let name = text.trim();
+  const link = /\/(?:at\/|#)([^/?#]+)$/.exec(name);
+  if (link) name = decodeURIComponent(link[1]);
+  return parsePlace(name.toLowerCase().replace(/^room\b|\s/g, ""));
+};
 
 type Described = {
   room: string;

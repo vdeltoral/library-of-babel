@@ -14,6 +14,7 @@ import {
   LAMP_HEIGHT,
   PITCH,
   SHAFT_APOTHEM,
+  Side,
   SIDE_NORMALS,
   STAIR_RADIUS,
   STAIR_X,
@@ -76,8 +77,12 @@ export const vertexCommon = glsl`
   flat out vec4 vCell;
   flat out vec3 vLamps;
 
+  uniform float uFloor;
+
   float cutOf(float side) {
     if (side < -0.5) return 99.0;
+    // stairs to a floor below are under this one
+    if (side > ${Side.Stairs}.0 - 0.5 && iCell.y < uFloor - 1.0) return 99.0;
     return mix(-0.01, 4.4, uUp[int(side + 0.5)]);
   }
 
@@ -126,6 +131,8 @@ export const fragmentCommon = glsl`
 
   // from what is drawn here to where it stands: a reflection is lit elsewhere
   vec3 gShift = vec3(0.0);
+  // the ink line around the opening between two floors
+  float gRim = 1.0;
 
   float falloff(vec3 light, float reach) {
     float d = distance(vWorld + gShift, light) / reach;
@@ -146,7 +153,8 @@ export const fragmentCommon = glsl`
     )}, vCell.y + mix(1.5, 0.9, hearth), ${float(
   HALL_HALF
 )} - mix(1.4, 0.7, hearth));
-    float flame = mix(0.80, 1.22, hearth) + 0.05 * sin(uTime * 13.0 + vCell.z * 40.0) + 0.04 * sin(uTime * 7.1);
+    float flame = mix(0.80, 1.22, hearth) + 0.05 * sin(uTime * 13.0 + vCell.z * 40.0) + 0.04 * sin(uTime * 7.1)
+                + hearth * 0.3 * (texture(uNoise, vec2(floor(uTime * 9.0 + vCell.z * 17.0) * 0.137, 0.31)).r - 0.5);
     return falloff(a, 6.4) * vLamps.x + falloff(b, 6.4) * vLamps.y +
            falloff(c, 6.4) * vLamps.z +
            max(falloff(candle, 5.4), falloff(candle - vec3(${float(
@@ -185,7 +193,9 @@ export const fragmentCommon = glsl`
     float hole = -1.0;
     if (uHole.z > 0.0)
       hole = uHole.z - distance(sight, uHole.xy)
-           + (texture(uNoise, sight * 0.11).b - 0.5) * 1.6;
+           + (texture(uNoise, sight * 0.11).b - 0.5) * 0.22;
+    if (uHole.z > 0.0 && vCell.y > uFloor - ${float(FLOOR_HEIGHT + 1)})
+      gRim = below && throughFloor(sight) ? 1.0 : smoothstep(0.05, 0.5, abs(hole));
     if (below ? (hole < 0.0 && !throughFloor(sight)) : hole > 0.0) discard;
     // and a floor further down only through the shaft of the one between
     if (vCell.y < uFloor - ${float(FLOOR_HEIGHT + 1)} &&
@@ -243,6 +253,7 @@ export const fragmentCommon = glsl`
 
     float dark = outside();
     color = mix(color, INK * 0.4, dark);
+    color = mix(INK * 0.4, color, gRim);
 #ifdef GHOST
     alpha *= ${GHOST} * (1.0 - uOpen) * (1.0 - dark);
     // thinner in front of the librarian

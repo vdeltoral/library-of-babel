@@ -18,7 +18,9 @@ A walkable, isometric Library of Babel for the browser. A fork of [tdjsnelling/b
 | `game/src/game.ts` | The rules: modes, camera, travel between rooms and floors |
 | `game/src/cells.ts` | The 3 × 3 rooms that are drawn. The librarian stays near the origin and the rooms move |
 | `game/src/render/` | Materials (`ink.ts`) and geometry |
-| `game/src/ui/` | HTML over the picture: buttons, map, reader, search, bookmarks |
+| `game/src/ui/` | HTML over the picture: main menu, buttons, map, reader, search, bookmarks |
+| `game/src/save.ts` | The current game in `localStorage`: the place, and the books that were thrown or burned |
+| `game/src/sound.ts` | All sound, made with Web Audio. There are no recordings |
 | `art/` | The source drawings |
 | `tools/pack_art.py` | Packs `art/` into `game/public/art/` and `game/src/art.json`. Never edit those two by hand |
 
@@ -43,8 +45,10 @@ HOST=127.0.0.1 PORT=3000 DATA_DIR=./data yarn start
 - Links to a place are `/at/<room>[.<wall>.<shelf>.<book>.<page>]`.
 - `/` serves the game only if `dist/game/index.html` exists when the server starts. Upstream's home page is always at `/text`.
 - Without a store, an anchor is its own recipe: `@~r<seed>` or `@~s<seed><mode><text>`. The server reads those addresses too. Addresses over 1800 characters go after a `#`.
-- About one hallway in five has a fireplace instead of its tall mirror (`hasFire` in `game/src/decor.ts`).
-- A carried book is only a gap on its shelf. Nothing in the library changes.
+- About half of the hallways have a fireplace instead of a tall mirror (`hasFire` in `game/src/decor.ts`).
+- A thrown or burned book leaves a gap on its shelf until "New game". This is only in the player's save: links and the text pages still show the book.
 - The public site is the Cloudflare Pages project `thelibraryofbabel`, at `thelibraryofbabel.pages.dev`. It has no Git build: run `yarn build:pages`, then from a folder outside this repo `wrangler pages deploy <repo>/dist/pages --project-name thelibraryofbabel --branch main`. Inside the repo, wrangler rewrites `package.json` and adds config files.
 - Page contents differ from libraryofbabel.info, which uses another algorithm. Do not copy its code: it has no license.
+- The sound is synthesized because the repo is public and GPL: do not add recordings without a license that permits it.
+- `docs/screenshot.webp` is the picture in the README.
 - The art is original. Do not add assets, characters or names from other games.

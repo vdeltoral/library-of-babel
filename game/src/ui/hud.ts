@@ -10,8 +10,9 @@ export type HudActions = {
   random(): void;
   bookmarks(): void;
   share(): void;
-  /** Returns whether the sound is off. */
-  mute(): boolean;
+  /** Go to a room by its name. */
+  rooms(): void;
+  menu(): void;
   turn(steps: 1 | -1): void;
   climb(direction: 1 | -1): void;
   open(wall: number): void;
@@ -22,6 +23,7 @@ export type HudActions = {
   read(): void;
   throwBook(): void;
   burn(): void;
+  warm(): void;
 };
 
 const action = (
@@ -46,6 +48,9 @@ export class Hud {
   private readonly carried: HTMLElement;
   private readonly throwing: HTMLButtonElement;
   private readonly burning: HTMLButtonElement;
+  private readonly warming: HTMLButtonElement;
+  private readonly count = h("b");
+  private carries = false;
   private readonly volume = h("div", {
     class: "volume",
     "aria-live": "polite",
@@ -55,26 +60,21 @@ export class Hud {
   private readonly down: HTMLButtonElement;
   private wall = 1;
 
-  constructor(actions: HudActions, muted: boolean) {
-    const sound = iconButton("sound", "Sound", () => draw(actions.mute()));
-    const draw = (off: boolean) => {
-      sound.replaceChildren(icon(off ? "mute" : "sound"));
-      sound.setAttribute("aria-pressed", `${!off}`);
-    };
-    draw(muted);
-
+  constructor(actions: HudActions) {
     this.shelves = action("open", "Browse", "Space", () =>
       actions.open(this.wall)
     );
     this.up = action("up", "Up", "R", () => actions.climb(1));
     this.down = action("down", "Down", "F", () => actions.climb(-1));
-    this.throwing = action("throw", "Throw book", "T", actions.throwBook);
-    this.burning = action("burn", "Burn book", "B", actions.burn);
+    this.throwing = action("throw", "Throw", "T", actions.throwBook);
+    this.burning = action("burn", "Burn", "B", actions.burn);
+    this.warming = action("warm", "Warm hands", "H", actions.warm);
     this.map = new RoomMap(actions.visit);
     this.carried = h(
       "div",
       { class: "carried", hidden: true },
-      iconButton("carry", "Read book", actions.read)
+      iconButton("carry", "Read book", actions.read),
+      this.count
     );
 
     this.root = h(
@@ -86,31 +86,33 @@ export class Hud {
         "nav",
         {},
         iconButton("search", "Search", actions.search),
+        iconButton("walk", "Go to room", actions.rooms),
         iconButton("random", "Random book", actions.random),
         iconButton("bookmark", "Bookmarks", actions.bookmarks),
         iconButton("share", "Share", actions.share),
-        sound
+        iconButton("menu", "Menu", actions.menu, "Esc")
+      ),
+      h(
+        "div",
+        { class: "offers" },
+        this.up,
+        this.down,
+        this.shelves,
+        this.warming,
+        this.throwing,
+        this.burning
       ),
       h(
         "div",
         { class: "foot" },
-        h(
-          "div",
-          { class: "offers" },
-          this.up,
-          this.down,
-          this.shelves,
-          this.throwing,
-          this.burning
-        ),
+        this.room,
         h(
           "div",
           { class: "compass" },
           iconButton("turnLeft", "Turn left", () => actions.turn(-1), "Q"),
           this.map.root,
           iconButton("turnRight", "Turn right", () => actions.turn(1), "E")
-        ),
-        this.room
+        )
       ),
       this.far,
       h(
@@ -121,7 +123,8 @@ export class Hud {
     );
     // a click must not take the keys away from the game
     this.root.addEventListener("click", (e) => {
-      if (e.detail > 0) (document.activeElement as HTMLElement | null)?.blur();
+      const active = document.activeElement as HTMLElement | null;
+      if (e.detail > 0 && this.root.contains(active)) active?.blur();
     });
     document.body.append(this.root);
   }
@@ -139,8 +142,12 @@ export class Hud {
     this.map.look(yaw);
   }
 
-  setCarried(on: boolean): void {
-    this.carried.hidden = !on;
+  setCarried(books: number): void {
+    this.carries = books > 0;
+    this.carried.hidden = !books;
+    this.count.textContent = books > 1 ? `${books}` : "";
+    const [read] = this.carried.children;
+    read.replaceChildren(icon(books > 1 ? "shelf" : "carry"));
   }
 
   /** How long the way is, while it cannot be seen. */
@@ -167,7 +174,8 @@ export class Hud {
     this.shelves.hidden = !wall;
     this.up.hidden = this.down.hidden = !stairs;
     this.throwing.hidden = !rail;
-    this.burning.hidden = !fire;
+    this.warming.hidden = !fire;
+    this.burning.hidden = !fire || !this.carries;
   }
 
   point(mark: Shelfmark | null): void {

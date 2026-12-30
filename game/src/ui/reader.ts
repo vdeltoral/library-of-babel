@@ -12,6 +12,8 @@ export type ReaderActions = {
   bookmark(): void;
   /** Take the book along. */
   carry(): void;
+  /** Take it along with all books of its shelf. */
+  carryShelf(): void;
   /** Send the book in the arm back to its shelf. */
   giveBack(): void;
   turned(page: number): void;
@@ -118,6 +120,12 @@ export class Reader {
   private readonly title = h("h2");
   private readonly input: HTMLInputElement;
   private readonly carry = h("button", { type: "button", class: "action" });
+  private readonly whole = h(
+    "button",
+    { type: "button", class: "action" },
+    icon("shelf"),
+    h("span", {}, "Take shelf")
+  );
   private readonly back: HTMLButtonElement;
   private readonly forward: HTMLButtonElement;
   private volume: Volume | null = null;
@@ -187,7 +195,7 @@ export class Reader {
       h(
         "header",
         {},
-        this.carry,
+        h("div", { class: "takes" }, this.carry, this.whole),
         this.title,
         h(
           "div",
@@ -257,6 +265,11 @@ export class Reader {
     this.carry.onclick = () => {
       if (carried) this.actions.giveBack();
       else this.actions.carry();
+      this.dialog.close();
+    };
+    this.whole.hidden = carried;
+    this.whole.onclick = () => {
+      this.actions.carryShelf();
       this.dialog.close();
     };
     for (const side of [this.left, this.right]) {

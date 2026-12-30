@@ -91,5 +91,5 @@ const fragment = String.raw`
   }
 `;
 
-export const lineMaterial = () =>
-  inkMaterial({ vertex, fragment, side: THREE.DoubleSide });
+export const lineMaterial = (ghost = false) =>
+  inkMaterial({ ghost, vertex, fragment, side: THREE.DoubleSide });

@@ -85,8 +85,8 @@ const polar = (angle: number, r: number) => ({
   z: -Math.sin(angle) * r,
 });
 
-/** About one hallway in five. */
-const hasFire = (seed: bigint) => seeded(seed, 5)() < 0.2;
+/** Every second hallway or so. */
+const hasFire = (seed: bigint) => seeded(seed, 5)() < 0.55;
 
 export function furnish(seed: bigint): Decor {
   const random = seeded(seed, 3);

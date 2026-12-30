@@ -1,6 +1,6 @@
 /* All sound is made here from noise and oscillators; there are no recordings. */
 
-const KEY = "babel.muted";
+const KEY = "babel.volume";
 
 type Puff = {
   type?: BiquadFilterType;
@@ -14,10 +14,14 @@ type Puff = {
 };
 
 export class Sound {
-  muted = localStorage.getItem(KEY) === "1";
+  /** 0 to 1 */
+  volume = Number(localStorage.getItem(KEY) ?? 1);
   private context: BaseAudioContext | null = null;
   private master!: GainNode;
   private hall!: AudioNode;
+  /** An echo from far away in the library. */
+  private deep!: AudioNode;
+  private hearth!: { level: GainNode; pan: StereoPannerNode };
   private noise!: AudioBuffer;
   private windGain!: GainNode;
   private windFilter!: BiquadFilterNode;
@@ -37,13 +41,21 @@ export class Sound {
       setTimeout(later, 9000 + Math.random() * 17000);
     };
     setTimeout(later, 6000);
+
+    // about once a minute, something louder
+    const next = () => setTimeout(event, 45000 + Math.random() * 60000);
+    const event = () => {
+      if (context.state === "running") this.stir();
+      next();
+    };
+    setTimeout(event, 25000 + Math.random() * 20000);
   }
 
   /** Also used with an offline context, to listen to the result. */
   build(context: BaseAudioContext): void {
     this.context = context;
     this.master = context.createGain();
-    this.master.gain.value = this.muted ? 0 : 1;
+    this.master.gain.value = this.volume;
     const limiter = context.createDynamicsCompressor();
     limiter.threshold.value = -10;
     this.master.connect(limiter).connect(context.destination);
@@ -75,15 +87,43 @@ export class Sound {
     reverb.connect(wet).connect(this.master);
     this.hall = reverb;
 
+    // repeats that get darker, in a much larger ring
+    const cave = context.createBuffer(
+      2,
+      Math.round(context.sampleRate * 4.5),
+      context.sampleRate
+    );
+    for (let c = 0; c < 2; c++) {
+      const d = cave.getChannelData(c);
+      let low = 0;
+      for (let i = 0; i < d.length; i++) {
+        const t = i / d.length;
+        low += (Math.random() * 2 - 1 - low) * (0.32 - 0.27 * t);
+        d[i] = low * Math.pow(1 - t, 4) * Math.min(1, i / 900);
+      }
+    }
+    const far = context.createConvolver();
+    far.buffer = cave;
+    const delay = context.createDelay(1);
+    delay.delayTime.value = 0.47;
+    const again = context.createGain();
+    again.gain.value = 0.42;
+    const dull = this.filter("lowpass", 1500);
+    delay.connect(dull).connect(again).connect(delay);
+    this.deep = context.createGain();
+    this.deep.connect(far);
+    this.deep.connect(delay);
+    again.connect(far);
+    far.connect(this.master);
+
     this.ambience(context);
+    this.kindle(context);
   }
 
-  toggle(): boolean {
-    this.muted = !this.muted;
-    localStorage.setItem(KEY, this.muted ? "1" : "0");
-    if (this.context)
-      this.master.gain.setTargetAtTime(this.muted ? 0 : 1, this.now, 0.05);
-    return this.muted;
+  setVolume(volume: number): void {
+    this.volume = volume;
+    localStorage.setItem(KEY, `${volume}`);
+    if (this.context) this.master.gain.setTargetAtTime(volume, this.now, 0.05);
   }
 
   private loop(context: BaseAudioContext, rate: number): AudioNode {
@@ -126,6 +166,321 @@ export class Sound {
       .connect(this.windFilter)
       .connect(this.windGain)
       .connect(this.master);
+  }
+
+  /** A fire that burns all the time, and is heard only close by. */
+  private kindle(context: BaseAudioContext): void {
+    const rate = context.sampleRate;
+    const seconds = 13;
+    const loop = context.createBuffer(1, rate * seconds, rate);
+    const d = loop.getChannelData(0);
+    const crack = (t: number, loud: number) => {
+      const start = Math.floor(t * rate);
+      const length = (0.0004 + 0.0035 * loud * Math.random()) * rate;
+      // the first splinter is the sharpest; the smaller, the brighter
+      const dull = 0.12 + 0.75 * Math.random() * (1 - 0.5 * loud);
+      let low = 0;
+      for (let k = 0; k < length * 7 && start + k < d.length; k++) {
+        low += (Math.random() * 2 - 1 - low) * dull;
+        d[start + k] += (loud * low * Math.exp(-k / length)) / Math.sqrt(dull);
+      }
+    };
+    // a bed of small ticks that swells and thins, and now and then a snap
+    for (let t = 0; t < seconds; t += -Math.log(1 - Math.random()) / 55) {
+      const swell = 0.55 + 0.45 * Math.sin((t / seconds) * Math.PI * 6);
+      crack(t, 0.015 + 0.1 * swell * Math.pow(Math.random(), 3));
+    }
+    for (let t = 0.2; t < seconds - 0.4; ) {
+      const loud = 0.15 + 0.85 * Math.pow(Math.random(), 2.5);
+      const splinters = 2 + Math.floor(Math.random() * 9 * loud);
+      for (let i = 0; i < splinters; i++)
+        crack(
+          t + Math.random() * Math.random() * 0.16,
+          i ? loud * 0.5 * Math.random() : loud
+        );
+      t += -Math.log(1 - Math.random()) * 0.42;
+    }
+    const level = context.createGain();
+    level.gain.value = 0;
+    const pan = context.createStereoPanner();
+    const cracks = context.createBufferSource();
+    cracks.buffer = loop;
+    cracks.loop = true;
+    cracks.connect(level);
+    cracks.start();
+
+    // the draught in the chimney flutters
+    const roar = context.createGain();
+    roar.gain.value = 0.42;
+    for (const [frequency, depth] of [
+      [3.1, 0.1],
+      [7.7, 0.09],
+      [0.43, 0.1],
+    ]) {
+      const flutter = context.createOscillator();
+      flutter.frequency.value = frequency;
+      const amount = context.createGain();
+      amount.gain.value = depth;
+      flutter.connect(amount).connect(roar.gain);
+      flutter.start();
+    }
+    this.loop(context, 0.6)
+      .connect(this.filter("lowpass", 340))
+      .connect(roar)
+      .connect(level);
+    const hiss = context.createGain();
+    hiss.gain.value = 0.02;
+    this.loop(context, 1.3)
+      .connect(this.filter("bandpass", 3400, 0.5))
+      .connect(hiss)
+      .connect(level);
+
+    level.connect(pan);
+    this.out(pan, 0.12);
+    this.hearth = { level, pan };
+  }
+
+  /** How near the fire is, 0 to 1 and above for a blaze, and on which side. */
+  fire(near: number, side: number): void {
+    if (!this.context) return;
+    const { level, pan } = this.hearth;
+    level.gain.setTargetAtTime(near * 0.5, this.now, 0.15);
+    pan.pan.setTargetAtTime(
+      Math.max(-0.7, Math.min(0.7, side)),
+      this.now,
+      0.15
+    );
+  }
+
+  /** Somewhere else in the library. */
+  private away(node: AudioNode, dry: number, wet: number): void {
+    const { context } = this;
+    if (!context) return;
+    const pan = context.createStereoPanner();
+    pan.pan.value = Math.random() * 1.6 - 0.8;
+    const near = context.createGain();
+    near.gain.value = dry;
+    const send = context.createGain();
+    send.gain.value = wet;
+    node.connect(near).connect(pan).connect(this.master);
+    node.connect(send).connect(this.deep);
+  }
+
+  /** Wood that sticks and slips under a load: a creak, or a long groan. */
+  private strain(
+    at: number,
+    seconds: number,
+    [slow, fast]: [number, number],
+    pitch: number,
+    gain: number
+  ): AudioNode | null {
+    const { context } = this;
+    if (!context) return null;
+    const rate = context.sampleRate;
+    const slips = context.createBuffer(1, Math.ceil(seconds * rate), rate);
+    const d = slips.getChannelData(0);
+    // the pushes change all the time, and the pitch glides after them
+    let speed = slow;
+    let goal = fast;
+    let next = 0;
+    for (let t = 0; t < seconds; ) {
+      const k = t / seconds;
+      if (t >= next) {
+        const push = Math.sin(Math.PI * Math.min(1, k * 1.15 + 0.08));
+        goal = slow + (fast - slow) * Math.random() * push;
+        next = t + 0.06 + 0.16 * Math.random();
+      }
+      speed += (goal - speed) * 0.12;
+      const force =
+        Math.min(1, k / 0.08, (1 - k) / 0.25) *
+        (Math.random() > 0.06 ? 0.6 + 0.4 * Math.random() : 0.06);
+      const start = Math.floor(t * rate);
+      for (let i = 0; i < 60 && start + i < d.length; i++)
+        d[start + i] += force * Math.exp(-i / 10) * (0.5 + Math.random());
+      t += (0.95 + 0.1 * Math.random()) / speed;
+    }
+    const source = context.createBufferSource();
+    source.buffer = slips;
+    const sum = context.createGain();
+    sum.gain.value = gain;
+    for (const [ratio, level, q] of [
+      [1, 0.5, 6],
+      [1.83, 1, 9],
+      [2.71, 1, 11],
+      [4.36, 0.8, 10],
+      [6.9, 0.6, 8],
+      [9.7, 0.3, 6],
+    ]) {
+      const body = this.filter("bandpass", pitch * ratio, q);
+      body.frequency.setValueAtTime(pitch * ratio * 0.96, at);
+      body.frequency.linearRampToValueAtTime(
+        pitch * ratio * 1.07,
+        at + seconds
+      );
+      const part = context.createGain();
+      part.gain.value = level * Math.sqrt(q);
+      source.connect(body).connect(part).connect(sum);
+    }
+    source.start(at);
+    return sum;
+  }
+
+  /** A stair or a shelf in another room gives way a little. */
+  groan(at = this.now): void {
+    let t = at;
+    for (const seconds of [
+      1 + Math.random() * 0.9,
+      0.4 + Math.random() * 0.4,
+    ]) {
+      const node = this.strain(
+        t,
+        seconds,
+        [34, 130 + Math.random() * 60],
+        390 + Math.random() * 90,
+        0.5
+      );
+      if (node) this.away(node, 0.8, 0.16);
+      t += seconds + 0.25 + Math.random() * 0.4;
+    }
+  }
+
+  /** Steps on old boards, a few rooms away. */
+  boards(at = this.now): void {
+    const n = 2 + Math.floor(Math.random() * 3);
+    const pitch = 420 + Math.random() * 110;
+    for (let i = 0; i < n; i++) {
+      const t = at + i * (0.66 + Math.random() * 0.12);
+      const node = this.strain(
+        t + 0.04,
+        0.26 + Math.random() * 0.2,
+        [45, 170 + Math.random() * 80],
+        pitch * (0.92 + Math.random() * 0.2),
+        0.36
+      );
+      if (node) this.away(node, 0.8, 0.16);
+      this.knock(t, 84 + Math.random() * 14, 0.1, 0.09, 0.6);
+    }
+  }
+
+  /** A gust goes through the shaft. */
+  gust(at = this.now): void {
+    const { context } = this;
+    if (!context) return;
+    const seconds = 2.6 + Math.random() * 1.8;
+    const peak = at + seconds * (0.35 + Math.random() * 0.2);
+    const end = at + seconds;
+    const envelope = context.createGain();
+    envelope.gain.setValueAtTime(0.0001, at);
+    envelope.gain.exponentialRampToValueAtTime(0.34, peak);
+    envelope.gain.exponentialRampToValueAtTime(0.0001, end);
+    const top = 520 + Math.random() * 380;
+    for (const [ratio, q, level] of [
+      [1, 1.1, 1],
+      [2.1, 5, 0.3],
+      [0.4, 0.8, 0.9],
+    ]) {
+      const source = context.createBufferSource();
+      source.buffer = this.noise;
+      source.loop = true;
+      const band = this.filter("bandpass", 150, q);
+      band.frequency.setValueAtTime(150 * ratio, at);
+      band.frequency.exponentialRampToValueAtTime(top * ratio, peak);
+      band.frequency.exponentialRampToValueAtTime(120 * ratio, end);
+      const part = context.createGain();
+      part.gain.value = level;
+      source.connect(band).connect(part).connect(envelope);
+      source.start(at, Math.random() * 2);
+      source.stop(end + 0.1);
+    }
+    const pan = context.createStereoPanner();
+    const from = Math.random() < 0.5 ? -0.8 : 0.8;
+    pan.pan.setValueAtTime(from, at);
+    pan.pan.linearRampToValueAtTime(-from, end);
+    envelope.connect(pan).connect(this.master);
+    const send = context.createGain();
+    send.gain.value = 0.5;
+    envelope.connect(send).connect(this.deep);
+  }
+
+  /** Books fall from a shelf that nobody is near. */
+  tumble(at = this.now): void {
+    const { context } = this;
+    if (!context) return;
+    const room = context.createGain();
+    this.away(room, 0.5, 0.8);
+    let t = at;
+    const n = 2 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < n; i++) {
+      this.thump(t, 0.5 - i * 0.08, room);
+      t += 0.1 + Math.random() * 0.3;
+    }
+  }
+
+  /** A closed book lands flat. */
+  private thump(at: number, gain: number, to: AudioNode): void {
+    const { context } = this;
+    if (!context) return;
+    const source = context.createBufferSource();
+    source.buffer = this.noise;
+    const envelope = context.createGain();
+    envelope.gain.setValueAtTime(0, at);
+    envelope.gain.linearRampToValueAtTime(gain, at + 0.002);
+    envelope.gain.setTargetAtTime(0, at + 0.004, 0.028);
+    source
+      .connect(this.filter("lowpass", 420 + Math.random() * 500))
+      .connect(envelope)
+      .connect(to);
+    source.start(at, Math.random() * 2);
+    source.stop(at + 0.3);
+    const tone = context.createOscillator();
+    tone.frequency.setValueAtTime(120 + Math.random() * 40, at);
+    tone.frequency.exponentialRampToValueAtTime(62, at + 0.06);
+    const body = context.createGain();
+    body.gain.setValueAtTime(gain * 0.7, at);
+    body.gain.setTargetAtTime(0, at + 0.005, 0.03);
+    tone.connect(body).connect(to);
+    tone.start(at);
+    tone.stop(at + 0.3);
+  }
+
+  private last = -1;
+
+  /** One of the things that an old library does at night. */
+  stir(at = this.now): void {
+    const sounds = [this.gust, this.boards, this.groan, this.gust, this.tumble];
+    let i = Math.floor(Math.random() * sounds.length);
+    if (i === this.last) i = (i + 1) % sounds.length;
+    this.last = i;
+    sounds[i].call(this, at);
+  }
+
+  /** An armful of books. */
+  heap(at = this.now): void {
+    const { context } = this;
+    if (!context) return;
+    const near = context.createGain();
+    this.out(near, 0.25);
+    for (let i = 0; i < 6; i++)
+      this.thump(at + i * 0.07 + Math.random() * 0.05, 0.16, near);
+  }
+
+  /** The lantern on the floor. */
+  set(at = this.now): void {
+    this.knock(at, 240, 0.09, 0.05);
+    this.knock(at + 0.02, 1240, 0.03, 0.12, 0.4);
+    this.knock(at + 0.06, 1730, 0.015, 0.1, 0.4);
+  }
+
+  /** From one line of the menu to the next, and into it. */
+  tick(at = this.now): void {
+    this.knock(at, 310, 0.035, 0.03, 0.25);
+    this.puff(at, { from: 2600, gain: 0.03, decay: 0.02 });
+  }
+
+  choose(at = this.now): void {
+    this.knock(at, 150, 0.14, 0.09, 0.6);
+    this.knock(at + 0.05, 225, 0.07, 0.08, 0.6);
+    this.puff(at, { from: 900, to: 500, gain: 0.1, decay: 0.06, wet: 0.5 });
   }
 
   /** A burst of filtered noise. */
@@ -300,7 +655,8 @@ export class Sound {
   }
 
   /** Pages in the wind, further and further down. */
-  flutter(seconds: number, at = this.now): void {
+  flutter(seconds: number, wait = 0): void {
+    const at = this.now + wait;
     for (let t = 0; t < seconds; t += 0.082 + Math.random() * 0.02) {
       const far = t / seconds;
       this.puff(at + t, {

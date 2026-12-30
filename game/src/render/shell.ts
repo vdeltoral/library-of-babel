@@ -433,23 +433,6 @@ function doorWall(b: Builder, lines: InkLines, wall: Wall, side: number) {
     lines.add(p(from, PLINTH, 0.06), p(to, PLINTH, 0.06), 0.03);
     lines.add(p(from, PLINTH, -RIM), p(to, PLINTH, -RIM), 0.03);
     lines.add(p(from, 0, 0.06), p(to, 0, 0.06), 0.035);
-    // its thickness, seen from above
-    b.quad(
-      [
-        p(from, WALL_HEIGHT + 0.1, 0.01),
-        p(to, WALL_HEIGHT + 0.1, 0.01),
-        p(to, WALL_HEIGHT + 0.1, -RIM),
-        p(from, WALL_HEIGHT + 0.1, -RIM),
-      ],
-      plank(2, 0, length),
-      { texture: FLOOR, side, shade: 0.8 }
-    );
-    lines.add(
-      p(from, WALL_HEIGHT + 0.1, -RIM),
-      p(to, WALL_HEIGHT + 0.1, -RIM),
-      0.05,
-      side
-    );
   }
 
   // the reveal of the doorway
@@ -491,7 +474,8 @@ function alcove(b: Builder, lines: InkLines) {
   lines.add([right, 0, ALCOVE_BACK], [right, height, ALCOVE_BACK], 0.03, 8);
 }
 
-function stairs(b: Builder, lines: InkLines) {
+/** The flight can be looked through, and the hole in the floor stays. */
+function stairs(b: Builder, lines: InkLines, hole: Builder, rim: InkLines) {
   const side = Side.Stairs;
   const turn = 2 * Math.PI - 2 * LANDING;
   const rise = FLOOR_HEIGHT / (STAIR_STEPS + 1);
@@ -503,7 +487,49 @@ function stairs(b: Builder, lines: InkLines) {
   const shadeAt = (y: number) =>
     0.95 - 0.7 * THREE.MathUtils.smoothstep(y, 1.6, 3.1);
 
-  let rail: Point = p(LANDING - 0.12, STAIR_RADIUS - 0.03, 0.78);
+  const wood = { texture: FLOOR, side };
+  /** An upright post with four faces. */
+  const post = (foot: Point, height: number, half: number, shade: number) => {
+    const [x, y, z] = foot;
+    const c = (dx: number, dz: number, h: number): Point => [
+      x + dx * half,
+      y + h,
+      z + dz * half,
+    ];
+    const around: [number, number][] = [
+      [-1, 1],
+      [1, 1],
+      [1, -1],
+      [-1, -1],
+    ];
+    around.forEach(([dx, dz], i) => {
+      const [ex, ez] = around[(i + 1) % 4];
+      b.quad(
+        [c(dx, dz, 0), c(ex, ez, 0), c(ex, ez, height), c(dx, dz, height)],
+        [
+          [0.1, 0.02],
+          [0.1, 0.07],
+          [0.1 + height * 0.33, 0.07],
+          [0.1 + height * 0.33, 0.02],
+        ],
+        { ...wood, shade: shade * (i % 2 ? 0.7 : 1) }
+      );
+    });
+    b.quad(
+      [c(-1, 1, height), c(1, 1, height), c(1, -1, height), c(-1, -1, height)],
+      plank(2, 0, 0.1),
+      { ...wood, shade: shade * 1.1 }
+    );
+  };
+
+  const HAND = 0.76;
+  const middleOf = STAIR_RADIUS - 0.04;
+  const along = (i: number): Point =>
+    p(
+      LANDING + (turn * (i + 0.56)) / STAIR_STEPS,
+      middleOf,
+      rise * (i + 1) + HAND
+    );
   for (let i = 0; i < STAIR_STEPS; i++) {
     const a1 = LANDING + (turn * i) / STAIR_STEPS;
     const a2 = LANDING + (turn * (i + 1.12)) / STAIR_STEPS;
@@ -519,29 +545,85 @@ function stairs(b: Builder, lines: InkLines) {
         p(a2, 0.05, y),
       ],
       plank(row, 0, STAIR_RADIUS),
-      { texture: FLOOR, side, shade }
+      { ...wood, shade: shade * 1.12 }
     );
     const edge = (from: Point, to: Point, dark: number) =>
       b.quad([lift(from, low), lift(to, low), to, from], plank(2, 0, 0.8), {
-        texture: FLOOR,
-        side,
+        ...wood,
         shade: shade * dark,
       });
     edge(p(a1, 0.05, y), p(a1, STAIR_RADIUS, y), 0.62);
-    edge(p(a1, STAIR_RADIUS, y), p(a2, STAIR_RADIUS, y), 0.8);
+    edge(p(a1, STAIR_RADIUS, y), p(a2, STAIR_RADIUS, y), 0.85);
     edge(p(a2, STAIR_RADIUS, y), p(a2, 0.05, y), 0.45);
-    lines.add(p(a1, 0.05, y), p(a1, STAIR_RADIUS, y), 0.024, side);
-    lines.add(p(a1, STAIR_RADIUS, y), p(a2, STAIR_RADIUS, y), 0.028, side);
-    lines.add(p(a1, 0.05, low), p(a1, STAIR_RADIUS, low), 0.024, side);
-    lines.add(p(a1, STAIR_RADIUS, low), p(a2, STAIR_RADIUS, low), 0.03, side);
+    lines.add(p(a1, 0.05, y), p(a1, STAIR_RADIUS, y), 0.016, side);
+    lines.add(p(a1, STAIR_RADIUS, y), p(a2, STAIR_RADIUS, y), 0.016, side);
+    lines.add(p(a1, 0.05, low), p(a1, STAIR_RADIUS, low), 0.014, side);
+    lines.add(p(a1, STAIR_RADIUS, low), p(a2, STAIR_RADIUS, low), 0.02, side);
 
-    const middle = (a1 + a2) / 2;
-    const foot = p(middle, STAIR_RADIUS - 0.03, y);
-    const top = lift(foot, y + 0.72);
-    lines.add(foot, top, 0.028, side);
-    lines.add(rail, top, 0.05, side);
-    rail = top;
+    for (const k of [0.3, 0.82])
+      post(
+        p(LANDING + (turn * (i + k)) / STAIR_STEPS, middleOf, y),
+        HAND + rise * (k - 0.56) - 0.01,
+        0.016,
+        shade * 1.25
+      );
   }
+
+  // the handrail, a beam in short straight pieces
+  const from = p(LANDING - 0.04, middleOf, HAND + 0.03);
+  const points = [from];
+  for (let i = 0; i < STAIR_STEPS; i++) points.push(along(i));
+  for (let i = 0; i + 1 < points.length; i++) {
+    const [a, c] = [points[i], points[i + 1]];
+    const across = (q: Point, r: number, h: number): Point => {
+      const dx = q[0] - STAIR_X;
+      const dz = q[2] - STAIR_Z;
+      const d = Math.hypot(dx, dz);
+      return [q[0] + (dx / d) * r, q[1] + h, q[2] + (dz / d) * r];
+    };
+    const half = 0.036;
+    const thick = 0.055;
+    const shade = shadeAt(a[1]) * 1.3;
+    const uv = plank(4, 0, 0.5);
+    b.quad(
+      [
+        across(a, -half, 0),
+        across(a, half, 0),
+        across(c, half, 0),
+        across(c, -half, 0),
+      ],
+      uv,
+      { ...wood, shade }
+    );
+    b.quad(
+      [
+        across(a, half, -thick),
+        across(c, half, -thick),
+        across(c, half, 0),
+        across(a, half, 0),
+      ],
+      uv,
+      { ...wood, shade: shade * 0.8 }
+    );
+    b.quad(
+      [
+        across(c, -half, -thick),
+        across(a, -half, -thick),
+        across(a, -half, 0),
+        across(c, -half, 0),
+      ],
+      uv,
+      { ...wood, shade: shade * 0.7 }
+    );
+    lines.add(across(a, half, 0), across(c, half, 0), 0.012, side);
+    lines.add(across(a, half, -thick), across(c, half, -thick), 0.018, side);
+    lines.add(across(a, -half, 0), across(c, -half, 0), 0.016, side);
+  }
+  // the first post, with a knob
+  const newel = p(LANDING - 0.04, middleOf, 0);
+  post(newel, HAND + 0.12, 0.045, 1.15);
+  post(lift(newel, HAND + 0.12), 0.05, 0.066, 1.25);
+  post(lift(newel, HAND + 0.17), 0.05, 0.04, 1.2);
 
   const sides = 6;
   for (let i = 0; i < sides; i++) {
@@ -570,8 +652,8 @@ function stairs(b: Builder, lines: InkLines) {
     const a1 = LANDING + (turn * i) / n;
     const a2 = LANDING + (turn * (i + 1)) / n;
     const r = STAIR_RADIUS + 0.03;
-    skirt(b, p(a2, r, 0), p(a1, r, 0));
-    lines.add(p(a1, r, 0), p(a2, r, 0), 0.03);
+    skirt(hole, p(a2, r, 0), p(a1, r, 0));
+    rim.add(p(a1, r, 0), p(a2, r, 0), 0.03);
   }
   for (const [a, s] of [
     [LANDING, 1],
@@ -579,8 +661,11 @@ function stairs(b: Builder, lines: InkLines) {
   ]) {
     const inner = p(a, 0.05, 0);
     const outer = p(a, STAIR_RADIUS + 0.03, 0);
-    skirt(b, ...((s > 0 ? [inner, outer] : [outer, inner]) as [Point, Point]));
-    lines.add(inner, outer, 0.03);
+    skirt(
+      hole,
+      ...((s > 0 ? [inner, outer] : [outer, inner]) as [Point, Point])
+    );
+    rim.add(inner, outer, 0.03);
   }
 }
 
@@ -746,6 +831,8 @@ export type Shell = {
   floor: THREE.InstancedBufferGeometry;
   cut: THREE.InstancedBufferGeometry;
   lines: InkLines;
+  stairs: THREE.InstancedBufferGeometry;
+  stairLines: InkLines;
 };
 
 export function buildShell(): Shell {
@@ -758,7 +845,9 @@ export function buildShell(): Shell {
   doorWall(b, lines, EAST, Side.EastDoor);
   doorWall(b, lines, WEST, Side.WestDoor);
   alcove(b, lines);
-  stairs(b, lines);
+  const flight = new Builder();
+  const stairLines = new InkLines();
+  stairs(flight, stairLines, b, lines);
 
   // where the planks of two sides meet
   for (let i = 0; i < 6; i++) {
@@ -771,14 +860,22 @@ export function buildShell(): Shell {
     );
   }
 
-  return { floor: b.build(), cut: cutouts(), lines };
+  return {
+    floor: b.build(),
+    cut: cutouts(),
+    lines,
+    stairs: flight.build(),
+    stairLines,
+  };
 }
 
 export const shellMaterial = (
   floor: THREE.Texture,
-  boardTexture: THREE.Texture
+  boardTexture: THREE.Texture,
+  ghost = false
 ) =>
   inkMaterial({
+    ghost,
     vertex: shellVertex,
     fragment: shellFragment,
     uniforms: { tFloor: { value: floor }, tBoards: { value: boardTexture } },

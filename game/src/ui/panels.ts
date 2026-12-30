@@ -78,11 +78,62 @@ export function searchPanel(
   };
 }
 
+/** `go` returns whether there is such a room. */
+export function roomPanel(go: (name: string) => boolean): () => void {
+  const name = h("input", {
+    type: "text",
+    "aria-label": "Room name",
+    placeholder: "Room name",
+    spellcheck: "false",
+    autocapitalize: "none",
+    autocomplete: "off",
+    enterkeyhint: "go",
+    autofocus: true,
+  });
+  const button = h("button", { type: "submit", class: "wide" }, "Go");
+  const fault = h("p", { class: "fault", role: "alert" });
+  const form = h(
+    "form",
+    {
+      submit: (e) => {
+        e.preventDefault();
+        if (go(name.value)) dialog.close();
+        else {
+          fault.textContent = "No such room";
+          name.setAttribute("aria-invalid", "true");
+          name.select();
+        }
+      },
+    },
+    name,
+    fault,
+    button
+  );
+  const clear = () => {
+    fault.textContent = "";
+    name.removeAttribute("aria-invalid");
+    button.disabled = !name.value.trim();
+  };
+  name.addEventListener("input", clear);
+  const dialog: HTMLDialogElement = modal(
+    "panel rooms",
+    "Go to room",
+    true,
+    head("Go to room", () => dialog),
+    form
+  );
+  return () => {
+    name.value = "";
+    clear();
+    dialog.showModal();
+  };
+}
+
 export type Bookmark = Place & { name: string };
 
 const KEY = "babel.bookmarks";
 
-const load = (): Bookmark[] => {
+export const loadBookmarks = (): Bookmark[] => {
   try {
     const list = JSON.parse(localStorage.getItem(KEY) ?? "[]");
     return Array.isArray(list) ? list : [];
@@ -102,7 +153,10 @@ const same = (a: Place, b: Place) =>
   a.mark?.book === b.mark?.book;
 
 export const addBookmark = (bookmark: Bookmark) =>
-  save([bookmark, ...load().filter((other) => !same(other, bookmark))]);
+  save([
+    bookmark,
+    ...loadBookmarks().filter((other) => !same(other, bookmark)),
+  ]);
 
 const describe = ({ mark, page }: Place) =>
   mark ? `${titleOf(mark)}, Page ${page}` : "";
@@ -118,7 +172,7 @@ export function bookmarkPanel(
       go(bookmark);
     };
     const remove = () => {
-      save(load().filter((other) => !same(other, bookmark)));
+      save(loadBookmarks().filter((other) => !same(other, bookmark)));
       fill();
     };
     return h(
@@ -134,7 +188,7 @@ export function bookmarkPanel(
     );
   };
   const fill = () => {
-    const rows = load().map(row);
+    const rows = loadBookmarks().map(row);
     if (!rows.length) rows.push(h("li", { class: "none" }, "No bookmarks"));
     list.replaceChildren(...rows);
   };

@@ -25,7 +25,6 @@ const vertex = String.raw`
   uniform vec4 uPages;
   uniform vec4 uPicked;  // instance, how far it is pulled out, lift, hidden
   uniform vec2 uSought;  // instance, strength
-  uniform float uGone;   // the instance that was taken away
   out vec2 vUv;
   flat out float vFace;
   flat out float vTint;
@@ -51,7 +50,8 @@ const vertex = String.raw`
     place(CENTRE[wall] + RIGHT[wall] * (iPlace.x + q.x)
           + NORMAL[wall] * depth + vec3(0.0, iPlace.y + q.y + lift, 0.0), iSize.w);
     if (picked && uPicked.w > 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-    if (abs(id - uGone) < 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    // a book that was taken away
+    if (iTint < 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 #ifdef GHOST
     // from behind, a spine is all there is to a book
     if (aFace.x > 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -166,10 +166,11 @@ export class Books implements Filled {
   readonly meshes: THREE.Mesh[];
   readonly picked = new THREE.Vector4(-1, 0, 0, 0);
   readonly sought = new THREE.Vector2(-1, 0);
-  readonly gone = { value: -1 };
+  /** The books that are not on the shelves of a cell. */
+  missing: (cell: Cell) => Set<number> | null = () => null;
   private readonly parts: [
     THREE.InstancedBufferAttribute,
-    (book: Book, wall: number) => number[]
+    (book: Book, wall: number, gone: boolean) => number[]
   ][];
 
   constructor(cells: Cells, spines: THREE.Texture) {
@@ -177,7 +178,7 @@ export class Books implements Filled {
     const add = (
       name: string,
       size: number,
-      write: (book: Book, wall: number) => number[]
+      write: (book: Book, wall: number, gone: boolean) => number[]
     ) => {
       const attribute = new THREE.InstancedBufferAttribute(
         new Float32Array(ROOM_BOOKS * SLOTS * size),
@@ -190,7 +191,7 @@ export class Books implements Filled {
       add("iPlace", 4, (b) => [b.t, b.y, b.roll, SPINE_DEPTH - b.inset]),
       add("iSize", 4, (b, wall) => [b.width, b.height, b.depth, wall]),
       add("iRect", 4, (b) => SPINES[b.spine]),
-      add("iTint", 1, (b) => [b.tint]),
+      add("iTint", 1, (b, _, gone) => [gone ? -1 : b.tint]),
     ];
     cells.attach(geometry, ROOM_BOOKS);
     cells.add(this);
@@ -202,7 +203,6 @@ export class Books implements Filled {
       },
       uPicked: { value: this.picked },
       uSought: { value: this.sought },
-      uGone: this.gone,
     };
     this.meshes = [false, true].map((ghost) => {
       const side = ghost ? THREE.DoubleSide : THREE.FrontSide;
@@ -216,13 +216,15 @@ export class Books implements Filled {
     });
   }
 
-  fill(slot: number, { room }: Cell): void {
+  fill(slot: number, cell: Cell): void {
+    const { room } = cell;
+    const missing = this.missing(cell);
     const first = slot * ROOM_BOOKS;
     for (const [attribute, write] of this.parts) {
       const { itemSize } = attribute;
       room.books.forEach((book, i) =>
         attribute.array.set(
-          write(book, Math.floor(i / (ROOM_BOOKS / 4))),
+          write(book, Math.floor(i / (ROOM_BOOKS / 4)), !!missing?.has(i)),
           (first + i) * itemSize
         )
       );

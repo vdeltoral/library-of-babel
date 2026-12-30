@@ -163,7 +163,7 @@ export function parseRoom(address: string): Room {
   if (near && (near[1].length === ID_LENGTH || SPELLED.test(near[1])))
     return { anchor: near[1], offset: BigInt(near[2] ?? 0) };
 
-  const counted = /^(-?)([0-9a-v]{1,12})$/.exec(address);
+  const counted = /^(-?)([0-9a-v]{1,64})$/.exec(address);
   if (counted) {
     let offset = 0n;
     for (const digit of counted[2])
@@ -252,7 +252,7 @@ export class Library {
   async adopt(hash: string): Promise<string> {
     const value = await this.store?.get(`@${hash}`);
     if (!value) throw new LibraryError("Room not found", 404);
-    if (/^[0-9a-v]{1,12}$/.test(value)) return value;
+    if (/^[0-9a-v]{1,64}$/.test(value)) return value;
 
     const id = shortId(hash);
     await this.store?.put(`~${id}`, hash);

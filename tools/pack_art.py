@@ -283,13 +283,13 @@ HEIGHTS = dict(
     armchair=1.35, sphere=1.3, clock=2.35, papers=0.55, crate=0.95, bucket=1.1,
     pages=0.9, openbook=0.45, rug=1.9, ink=0.7, scraps=0.6, closedbook=0.5,
     moth0=0.2, moth1=0.2, moth2=0.2, moth3=0.2,
-    flame0=0.78, flame1=0.78, flame2=0.78, flame3=0.78,
+    embers=0.36, flame0=0.78, flame1=0.78, flame2=0.78, flame3=0.78,
 )  # fmt: skip
 
 
 def make_props():
     """Things that stand or lie in a room."""
-    props = {}
+    props = {"embers": grid(load("extras"), 3, 2)[4]}
     for sheet, names in (
         ("props1", "lamp stack lectern candles ladder stool"),
         ("props2", "armchair sphere clock papers crate bucket"),
@@ -321,18 +321,38 @@ def make_props():
     return {"size": sheet.size, "rects": rects, "heights": HEIGHTS}
 
 
+def centred(im):
+    """Pad a figure, so that the hem of its coat is in the middle."""
+    solid = np.asarray(im)[-im.height // 12 :, :, 3] > 128
+    xs = np.where(solid.any(0))[0]
+    middle = (int(xs[0]) + int(xs[-1])) / 2
+    half = round(max(middle, im.width - middle))
+    out = Image.new("RGBA", (2 * half, im.height))
+    out.paste(im, (round(half - middle), 0))
+    return out
+
+
+def sleeve(im):
+    """An arm without the ink line at its top, so that it grows out of the coat."""
+    a = np.asarray(im).astype(np.float32).copy()
+    n = round(im.height * 0.13)
+    a[:n, :, 3] *= np.clip((np.arange(n) / n - 0.3) / 0.7, 0, 1)[:, None]
+    return Image.fromarray(a.astype(np.uint8), "RGBA")
+
+
 def make_librarian():
-    """The librarian, in pieces."""
-    heads = blobs(load("heads"), 3)
-    coats = blobs(load("coats"), 3)
+    """The librarian, in pieces. Hat, head and coat are one piece."""
+    bodies = [centred(im) for im in blobs(load("bodies"), 3)]
     leg, shoe, shoe_front, arm, fist, lantern = blobs(load("limbs"), 6)
+    arm, fist = sleeve(arm), sleeve(fist)
+    extras = grid(load("extras"), 3, 2)
     parts = {
-        "headFront": (heads[0], 0.62),
-        "headSide": (heads[1], 0.62),
-        "headBack": (heads[2], 0.62),
-        "coatFront": (coats[0], 0.62),
-        "coatSide": (coats[1], 0.62),
-        "coatBack": (coats[2], 0.62),
+        "bodyFront": (bodies[0], 0.9),
+        "bodySide": (bodies[1], 0.9),
+        "bodyBack": (bodies[2], 0.9),
+        "armful7": (extras[2], 0.62),
+        "armful4": (extras[3], 0.62),
+        "sheet": (extras[5], 0.5),
         "leg": (leg, 0.55),
         "shoeSide": (shoe, 0.62),
         "shoeFront": (shoe_front, 0.62),
@@ -341,11 +361,23 @@ def make_librarian():
         "lantern": (lantern, 0.75),
     }
     names = "book hook burning fly0 fly1 fly2".split()
-    parts |= {k: (im, 0.42) for k, im in zip(names, grid(load("props3"), 3, 2))}
+    big = ("book", "hook")
+    parts |= {k: (im, 0.7 if k in big else 0.42) for k, im in zip(names, grid(load("props3"), 3, 2))}
     items = {k: resize(im, h=im.height * scale) for k, (im, scale) in parts.items()}
-    sheet, rects = pack(items, 1024)
+    sheet, rects = pack(items, 1280)
     save(sheet, "librarian", 90)
     return {"size": sheet.size, "rects": rects}
+
+
+def make_menu():
+    """The main menu: a view down the shaft, the librarian, and the name."""
+    back = Image.open(SRC / "menuback.webp").convert("RGB")
+    # without the ragged frame around it
+    w, h = back.size
+    save(back.crop((22, 20, w - 24, h - 22)), "menu-back", 82)
+    save(resize(trim(load("menufront")), h=1150), "menu-front", 84)
+    save(resize(trim(load("logo")), w=1240), "logo", 86)
+    save(resize(trim(grid(load("extras"), 3, 2)[5]), w=150), "menu-page", 84)
 
 
 ICONS = (
@@ -359,10 +391,15 @@ def make_interface():
     save(book, "book", 84)
     save(book.crop((750, 0, 1500, book.height)), "page", 84)
     save(resize(trim(load("uipanel")), w=1200), "panel", 84)
+    make_menu()
     icons = dict(zip(ICONS, grid(load("icons"), 4, 4)))
+    del icons["sound"], icons["mute"]
     # what can be done with a book in the arm
     book, _, burning, thrown, _, _ = grid(load("props3"), 3, 2)
+    extras = grid(load("extras"), 3, 2)
     icons |= {"carry": book, "burn": burning, "throw": thrown}
+    icons |= {"menu": extras[0], "point": extras[1], "shelf": extras[2]}
+    icons |= {"walk": blobs(load("foot"), 2)[0], "warm": blobs(load("foot"), 2)[1]}
     for name, im in icons.items():
         box = max(im.size)
         square = Image.new("RGBA", (box, box))

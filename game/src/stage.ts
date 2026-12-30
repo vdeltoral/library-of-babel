@@ -58,6 +58,24 @@ export class Stage {
         scene.add(mesh);
       });
     }
+    // the stairs, and what is seen of them when they stand in front
+    const depth = shellMaterial(t.floor, t.boards, true);
+    depth.colorWrite = false;
+    depth.depthWrite = true;
+    const outline = shell.stairLines.build();
+    for (const geometry of [shell.stairs, outline]) cells.attach(geometry, 1);
+    for (const [geometry, material, order] of [
+      [shell.stairs, shellMaterial(t.floor, t.boards), 0],
+      [outline, lineMaterial(), 0],
+      [shell.stairs, depth, 6],
+      [shell.stairs, shellMaterial(t.floor, t.boards, true), 7],
+      [outline, lineMaterial(true), 7],
+    ] as const) {
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = order;
+      scene.add(mesh);
+    }
     this.books = new Books(cells, t.spines);
     this.librarian = new Librarian(t.librarian);
     this.reflection = new Librarian(t.librarian, t.walls);

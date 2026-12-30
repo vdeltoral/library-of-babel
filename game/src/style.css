@@ -188,6 +188,25 @@ footer button.flip::after,
   left: var(--safe-l);
 }
 
+.carried b {
+  position: absolute;
+  right: -7px;
+  bottom: -7px;
+  min-width: 25px;
+  padding: 0 6px 2px;
+  font: 0.95rem/1.4 "IM Fell DW Pica", serif;
+  text-align: center;
+  color: var(--ink);
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: var(--wobble);
+  pointer-events: none;
+}
+
+.carried b:empty {
+  display: none;
+}
+
 .plaque,
 .volume {
   width: fit-content;
@@ -217,24 +236,31 @@ footer button.flip::after,
   gap: 8px;
 }
 
+/* the map and the name of the room above it, in the lower left corner */
 .hud .foot {
-  inset: auto 0 var(--safe-b);
+  left: var(--safe-l);
+  bottom: var(--safe-b);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
+}
+
+.foot .plaque {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .compass {
   display: flex;
   align-items: flex-end;
-  gap: 2px;
-  transition: opacity 0.25s;
+  gap: 0;
 }
 
 .map {
-  width: 186px;
-  height: 132px;
+  width: 268px;
+  height: 190px;
   overflow: visible;
 }
 
@@ -325,13 +351,17 @@ footer button.flip::after,
   right: var(--safe-r);
 }
 
-.offers {
+.hud .offers {
+  left: 50%;
+  bottom: var(--safe-b);
+  translate: -50% 0;
+  width: max-content;
+  max-width: 100vw;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
   padding: 0 var(--safe-r) 0 var(--safe-l);
-  transition: opacity 0.25s;
 }
 
 button.action {
@@ -362,9 +392,9 @@ kbd {
   }
 }
 
-.hud:not([data-mode="walk"], [data-mode="climb"]) :is(nav, .compass, .carried),
+.hud:not([data-mode="walk"], [data-mode="climb"]) :is(nav, .carried),
 .hud:not([data-mode="walk"]) .offers,
-.hud:is([data-mode="still"], [data-mode="leap"], [data-mode="fall"], [data-mode="rise"], [data-mode="dark"])
+.hud:is([data-mode="still"], [data-mode="leap"], [data-mode="fall"], [data-mode="rise"], [data-mode="dark"], [data-mode="shelf"])
   .foot,
 .hud:not([data-mode="shelf"]) :is(.leave, .volume) {
   opacity: 0;
@@ -398,50 +428,224 @@ kbd {
   opacity: 0.85;
 }
 
-/* ---- the title */
+/* ---- the main menu */
 
 #title {
+  --edge: clamp(20px, 5vw, 84px);
   position: fixed;
   inset: 0;
   z-index: 5;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  padding: calc(var(--safe-t) + 6dvh) 24px calc(var(--safe-b) + 3dvh);
-  text-align: center;
-  transition: opacity 0.8s;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2.6dvh;
+  padding: var(--safe-t) var(--edge) var(--safe-b);
+  background: #020202;
+  transition: opacity 0.7s, visibility 0.7s;
 }
 
 #title.gone {
   opacity: 0;
-  pointer-events: none;
+  visibility: hidden;
+}
+
+#title > * {
+  position: relative;
+}
+
+/* as large as the window needs; the lamps stay where they are drawn */
+#title .scene {
+  position: absolute;
+  top: 50%;
+  right: -2vw;
+  width: max(104vw, 104dvh * 1.8087);
+  aspect-ratio: 1626 / 899;
+  background: url("/art/menu-back.webp") 0 0 / 100% 100%;
+  translate: calc(var(--x, 0) * -14px) calc(-50% + var(--y, 0) * -9px);
+  transition: translate 0.4s ease-out;
+}
+
+#title .keeper {
+  position: absolute;
+  bottom: -7dvh;
+  left: max(45vw, 460px);
+  height: 74dvh;
+  translate: calc(var(--x, 0) * -44px) calc(var(--y, 0) * -20px);
+  transition: translate 0.4s ease-out;
+}
+
+.lamp {
+  position: absolute;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  background: radial-gradient(#ffb95a66, #ff9a3a22 38%, #0000 68%);
+  mix-blend-mode: screen;
+}
+
+.leaflet {
+  position: absolute;
+  top: 0;
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lamp {
+    animation: flicker 3.7s linear infinite;
+  }
+
+  .leaflet {
+    animation: drift 15s linear infinite;
+  }
+
+  #title .keeper {
+    transform-origin: 50% 100%;
+    animation: breathe 4.6s ease-in-out infinite alternate;
+  }
+}
+
+#title.gone * {
+  animation-play-state: paused;
+}
+
+@keyframes flicker {
+  0%,
+  100% {
+    opacity: 0.85;
+  }
+  13% {
+    opacity: 1;
+  }
+  21% {
+    opacity: 0.7;
+  }
+  34% {
+    opacity: 0.95;
+  }
+  58% {
+    opacity: 0.78;
+  }
+  63% {
+    opacity: 1;
+  }
+  86% {
+    opacity: 0.9;
+  }
+}
+
+@keyframes drift {
+  0% {
+    opacity: 0;
+    transform: translate(0, -40%) rotate(-20deg);
+  }
+  6% {
+    opacity: 0.9;
+  }
+  25% {
+    transform: translate(180%, calc(13dvh + 40%)) rotate(24deg);
+  }
+  50% {
+    transform: translate(-40%, 45dvh) rotate(-28deg);
+  }
+  75% {
+    transform: translate(150%, 70dvh) rotate(18deg);
+  }
+  92% {
+    opacity: 0.6;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(20%, 96dvh) rotate(-14deg) scale(0.6);
+  }
+}
+
+@keyframes breathe {
+  from {
+    transform: scaleY(0.996) rotate(-0.25deg);
+  }
+  to {
+    transform: scaleY(1.004) rotate(0.25deg);
+  }
 }
 
 #title h1 {
-  font-size: clamp(2.5rem, min(8.6vw, 11dvh), 5.6rem);
-  line-height: 1;
-  color: var(--paper);
-  text-wrap: balance;
-  margin-bottom: auto;
+  line-height: 0;
 }
 
-#title small {
-  font: 0.7em/1 "IM Fell DW Pica", serif;
+#title h1 img {
+  width: auto;
+  height: min(40dvh, 30vw);
+  max-width: 100%;
+  margin-left: -1.5%;
 }
 
-#title button {
-  font-size: 1.5rem;
+#title nav {
+  display: flex;
+  flex-direction: column;
+  gap: 1.3dvh;
 }
 
-#title a {
-  margin-top: 18px;
-  color: #a58c66;
+#title nav button {
+  position: relative;
+  width: clamp(210px, 20vw, 290px);
+  padding: 0.55dvh 20px 0.8dvh;
+  font-size: clamp(1.15rem, 3dvh, 1.65rem);
+  text-align: left;
+  color: var(--paper-light);
+  background: var(--wood);
+  box-shadow: 0 0 0 1.5px #8d6c52 inset, 0 3px 0 var(--ink), 0 5px 12px #0009;
 }
 
-/* while the drawings load, the button fills up */
-#title:not(.ready) button {
+#title nav button:nth-child(odd) {
+  rotate: -0.5deg;
+}
+
+#title nav button:nth-child(even) {
+  rotate: 0.4deg;
+}
+
+#title nav button:focus {
+  color: var(--ink);
+  background: var(--paper);
+  outline: none;
+}
+
+#title nav button::after {
+  content: "";
+  position: absolute;
+  left: calc(100% + 6px);
+  top: 50%;
+  width: 54px;
+  height: 40px;
+  translate: 0 -50%;
+  background: url("/art/icon-point.webp") center / contain no-repeat;
+  scale: -1 1;
+  opacity: 0;
+}
+
+#title nav button:focus::after {
   opacity: 1;
-  color: transparent;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #title nav button:focus::after {
+    animation: point 0.9s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes point {
+  to {
+    translate: 7px -50%;
+  }
+}
+
+.bar {
+  width: clamp(210px, 20vw, 290px);
+  height: 18px;
+  border: 2.5px solid var(--ink);
+  border-radius: var(--wobble);
+  box-shadow: 0 0 0 1.5px #8d6c52 inset;
   background: linear-gradient(
     90deg,
     var(--paper) calc(var(--done, 0) * 100%),
@@ -449,13 +653,103 @@ kbd {
   );
 }
 
-#title.failed button,
+#title:is(.ready, .failed) .bar,
 .fault:empty {
+  display: none;
+}
+
+#title:not(.ready) nav {
   display: none;
 }
 
 .fault {
   margin: 0;
+}
+
+#title a {
+  position: absolute;
+  right: var(--safe-r);
+  bottom: var(--safe-b);
+  padding: 3px 12px 5px;
+  color: var(--paper);
+  background: #15100dcc;
+  border-radius: var(--wobble);
+}
+
+/* a tall window: the picture above, the menu below */
+@media (max-aspect-ratio: 1) {
+  #title {
+    align-items: center;
+    justify-content: flex-start;
+    gap: 2dvh;
+    padding-top: calc(var(--safe-t) + 1dvh);
+  }
+
+  #title .scene {
+    right: -46vw;
+    filter: brightness(0.62);
+  }
+
+  #title .keeper {
+    left: auto;
+    right: -7vw;
+    bottom: -3dvh;
+    height: min(41dvh, 88vw);
+  }
+
+  #title h1 img {
+    height: min(33dvh, 64vw);
+    margin: 0;
+  }
+
+  #title nav button {
+    width: 62vw;
+    max-width: 320px;
+    text-align: center;
+  }
+
+  #title nav button::after {
+    display: none;
+  }
+
+  #title a {
+    right: auto;
+    left: var(--safe-l);
+  }
+}
+
+/* a phone on its side */
+@media (max-height: 480px) and (min-aspect-ratio: 1) {
+  #title {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 5vw;
+  }
+
+  #title h1 img {
+    height: 62dvh;
+  }
+
+  #title .keeper {
+    left: auto;
+    right: 1vw;
+    height: 88dvh;
+  }
+
+  #title nav {
+    gap: 5px;
+  }
+
+  #title nav button {
+    font-size: 1.05rem;
+    width: 190px;
+    min-height: 44px;
+  }
+
+  #title nav button::after {
+    display: none;
+  }
 }
 
 /* ---- windows */
@@ -662,6 +956,95 @@ textarea:focus-visible,
   min-height: 46px;
 }
 
+.panel input[type="text"] {
+  width: 100%;
+  padding: 8px 14px 10px;
+  font: inherit;
+  font-size: 1.2rem;
+  color: var(--ink);
+  background: var(--paper-light);
+  border: 2.5px solid var(--ink);
+  border-radius: var(--wobble);
+}
+
+.panel input::placeholder {
+  color: #6b4f3c;
+  opacity: 1;
+}
+
+.panel .fault {
+  color: #7a1f1c;
+}
+
+.panel p {
+  margin: 0;
+}
+
+.choice {
+  display: flex;
+  gap: 12px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 44px;
+  font-size: 1.2rem;
+}
+
+.row input[type="range"] {
+  appearance: none;
+  flex: 1;
+  max-width: 280px;
+  height: 14px;
+  margin: 0;
+  border: 2.5px solid var(--ink);
+  border-radius: var(--wobble);
+  background: linear-gradient(
+    90deg,
+    var(--red) var(--at),
+    var(--wood-dark) var(--at)
+  );
+  cursor: pointer;
+}
+
+.row input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 24px;
+  height: 32px;
+  background: var(--paper-light);
+  border: 2.5px solid var(--ink);
+  border-radius: var(--wobble);
+}
+
+.row input[type="range"]::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 24px;
+  height: 32px;
+  background: var(--paper-light);
+  border: 2.5px solid var(--ink);
+  border-radius: var(--wobble);
+}
+
+.row input[type="checkbox"] {
+  appearance: none;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  border: 2.5px solid var(--ink);
+  border-radius: var(--wobble);
+  background: var(--paper-light);
+  cursor: pointer;
+}
+
+.row input[type="checkbox"]:checked {
+  background: var(--red);
+  box-shadow: 0 0 0 5px var(--paper-light) inset;
+}
+
 /* ---- an open book */
 
 .reader {
@@ -692,8 +1075,9 @@ textarea:focus-visible,
   grid-template-columns: 1fr auto 1fr;
 }
 
-.reader .action {
-  justify-self: start;
+.takes {
+  display: flex;
+  gap: 8px;
 }
 
 .reader .action:focus-visible {
@@ -767,8 +1151,8 @@ textarea:focus-visible,
 }
 
 .reader:not(.spread) .text {
-  inset: calc(78 * var(--k)) calc(146 * var(--k)) calc(112 * var(--k))
-    calc(50 * var(--k));
+  inset: calc(100 * var(--k)) calc(176 * var(--k)) calc(126 * var(--k))
+    calc(76 * var(--k));
   overflow: hidden auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
@@ -842,7 +1226,7 @@ body:has(.reader[open]) .hud {
 
 .spread .book {
   flex: none;
-  height: min(100dvh - 140px, (100vw - 40px) / 1.4985);
+  height: min(100dvh - 126px, (100vw - 40px) / 1.4985);
   width: auto;
   max-width: none;
   aspect-ratio: 1500 / 1001;
@@ -862,11 +1246,11 @@ body:has(.reader[open]) .hud {
 }
 
 .spread .right .text {
-  inset: 7% 18.5% 11% 8%;
+  inset: 9.4% 22.4% 12.6% 10.5%;
 }
 
 .spread .left .text {
-  inset: 7% 7% 11% 19.5%;
+  inset: 9.4% 9.8% 12.6% 23.6%;
 }
 
 .spread .right .folio {
@@ -915,8 +1299,13 @@ body:has(.reader[open]) .hud {
     flex-direction: column;
   }
 
+  .map {
+    width: 200px;
+    height: 142px;
+  }
+
   .hud .offers {
-    bottom: calc(var(--safe-b) + 66px);
+    bottom: calc(var(--safe-b) + 196px);
   }
 
   .panel {
@@ -1018,45 +1407,47 @@ body:has(.reader[open]) .hud {
 
 @media (max-width: 620px) {
   .reader > header {
-    grid-template-columns: 1fr 1fr;
-    gap: 6px 0;
+    grid-template-columns: 1fr auto;
+    gap: 8px;
   }
 
   .reader h2 {
-    grid-area: 1 / 1 / 2 / 3;
+    grid-area: 1 / 1;
+    text-align: left;
+    white-space: nowrap;
+    font-size: 1.1rem;
+  }
+
+  .reader .tools {
+    grid-area: 1 / 2;
+  }
+
+  .takes {
+    grid-area: 2 / 1 / 3 / 3;
+  }
+
+  .takes .action {
+    flex: 1;
+    justify-content: center;
+    white-space: nowrap;
   }
 }
 
 /* a phone on its side */
 @media (max-height: 480px) {
   .map {
-    width: 148px;
-    height: 105px;
+    width: 162px;
+    height: 115px;
   }
+}
 
-  .hud .foot {
-    display: grid;
-    grid-template: "offers compass room" / 1fr auto 1fr;
-    align-items: end;
-    gap: 10px;
-    padding: 0 var(--safe-r) 0 var(--safe-l);
-  }
-
-  .offers {
-    grid-area: offers;
-    justify-self: end;
-    padding: 0;
-  }
-
-  .compass {
-    grid-area: compass;
-  }
-
-  .foot .plaque {
-    grid-area: room;
-  }
-
-  .hud[data-mode="shelf"] .plaque {
-    visibility: hidden;
+/* room for the map next to what can be done */
+@media (min-width: 621px) and (max-width: 1000px) {
+  .hud .offers {
+    left: auto;
+    right: 0;
+    translate: none;
+    max-width: calc(100vw - 390px);
+    justify-content: flex-end;
   }
 }
