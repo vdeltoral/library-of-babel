@@ -28,8 +28,12 @@ export type Room = { origin: Origin; offset: bigint };
 
 const DIGITS = 12;
 const WRAP = 32n ** BigInt(DIGITS);
+/*
+  The library is a ring: the room before room 1 is the last one. Its number has
+  so many digits, and starts and ends with these.
+*/
 const LAST_LENGTH = 1311999;
-/** The room before the first one ends in these digits. */
+const LAST_HEAD = "1j6cpj6c";
 const LAST_TAIL = "cpj6cpj6cpj6";
 
 const parse32 = (text: string) =>
@@ -54,14 +58,14 @@ export const addressOf = ({ origin, offset }: Room): string => {
 /** The room's number, or its ends when it is too long to write out. */
 export const nameOf = (room: Room): string => {
   const { origin, offset } = room;
-  if (origin.anchor === null) {
+  if (origin.anchor === null && offset > 0n) {
     const digits = offset.toString(32);
     return digits.length > 16
       ? `${digits.slice(0, 5)}…${digits.slice(-5)}`
       : digits;
   }
-  const tail = seedOf(room).toString(32).padStart(DIGITS, "0");
-  return `${origin.head.slice(0, 5)}…${tail.slice(-5)}`;
+  const head = origin.anchor === null ? LAST_HEAD : origin.head;
+  return `${head.slice(0, 5)}…${tailOf(room, 5)}`;
 };
 
 export const titleOf = ({ wall, shelf, book }: Shelfmark) =>
@@ -78,7 +82,7 @@ export const tailOf = (room: Room, digits: number): string => {
 /** About how many digits the number of a room has, and how it starts. */
 const size = ({ origin, offset }: Room): [number, string] => {
   if (origin.anchor !== null) return [origin.length, origin.head];
-  if (offset <= 0n) return [LAST_LENGTH, "1j6cpj6c"];
+  if (offset <= 0n) return [LAST_LENGTH, LAST_HEAD];
   const digits = offset.toString(32);
   return [digits.length, digits.slice(0, 8)];
 };
@@ -167,7 +171,12 @@ export const placeNamed = (text: string): Place | null => {
   let name = text.trim();
   const link = /\/(?:at\/|#)([^/?#]+)$/.exec(name);
   if (link) name = decodeURIComponent(link[1]);
-  return parsePlace(name.toLowerCase().replace(/^room\b|\s/g, ""));
+  else {
+    name = name.toLowerCase().replace(/^room\b|\s/g, "");
+    // rooms are numbered from 1
+    if (/^(-|0+$)/.test(name)) return null;
+  }
+  return parsePlace(name.toLowerCase());
 };
 
 type Described = {

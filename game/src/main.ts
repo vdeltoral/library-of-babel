@@ -290,24 +290,16 @@ async function begin() {
     address &&
     !fault &&
     (!saved || formatPlace(address) !== formatPlace(saved.place));
-  const first: MenuItem[] = [];
-  if (isLink)
-    first.push({
-      label: address.mark ? "Open shared book" : "Open shared room",
-      choose: begins,
-    });
-  if (saved)
-    first.push({
-      label: "Continue",
-      choose: isLink
-        ? async () => {
-            const back = await go(saved.place).catch(() => null);
-            if (back) game.place(back);
-            play();
-          }
-        : begins,
-    });
-  menu.open([...first, ...others], null);
+  if (isLink) {
+    // straight to the place; browsers allow sound after the first touch
+    for (const type of ["pointerup", "keydown"])
+      addEventListener(type, () => sound.start(), { once: true });
+    // the first pictures take longest
+    setTimeout(begins, 150);
+  } else {
+    const first = saved ? [{ label: "Continue", choose: begins }] : [];
+    menu.open([...first, ...others], null);
+  }
   if (import.meta.env.DEV) Object.assign(window, { game, stage, sound, menu });
 }
 

@@ -386,6 +386,30 @@ ICONS = (
 ).split()
 
 
+def running(foot):
+    """A foot in the air, with the lines of its speed behind it."""
+    foot = trim(foot.rotate(-24, Image.BICUBIC, expand=True))
+    foot = resize(foot, h=800)
+    w, h = foot.width + 150, 800
+    im = Image.new("RGBA", (w, h))
+    d = ImageDraw.Draw(im)
+
+    def stroke(x0, x1, y, thick):
+        # thin where it starts, thick near the foot
+        for grow, colour in ((24, (24, 16, 13, 255)), (0, (233, 205, 150, 255))):
+            top = [(x0 - grow, y), (x1, y - thick / 2 - grow)]
+            low = [(x1, y + thick / 2 + grow), (x0 - grow, y + grow * 0.6)]
+            d.polygon(top + low, fill=colour)
+            r = thick / 2 + grow
+            d.ellipse((x1 - r, y - r, x1 + r, y + r), fill=colour)
+
+    stroke(60, 350, 130, 74)
+    stroke(20, 235, 330, 80)
+    stroke(40, 185, 540, 70)
+    im.alpha_composite(foot, (w - foot.width, 0))
+    return im
+
+
 def make_interface():
     book = resize(trim(load("uibook")), w=1500)
     save(book, "book", 84)
@@ -399,7 +423,8 @@ def make_interface():
     extras = grid(load("extras"), 3, 2)
     icons |= {"carry": book, "burn": burning, "throw": thrown}
     icons |= {"menu": extras[0], "point": extras[1], "shelf": extras[2]}
-    icons |= {"walk": blobs(load("foot"), 2)[0], "warm": blobs(load("foot"), 2)[1]}
+    foot, hand = blobs(load("foot"), 2)
+    icons |= {"walk": running(foot), "warm": hand}
     for name, im in icons.items():
         box = max(im.size)
         square = Image.new("RGBA", (box, box))

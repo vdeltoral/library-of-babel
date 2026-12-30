@@ -3,8 +3,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { defineConfig, Plugin } from "vite";
 
-const SOURCE =
-  "https://github.com/vdeltoral/library-of-babel/tree/feature/isometric-game";
+const SOURCE = "https://github.com/vdeltoral/library-of-babel";
 const root = import.meta.dirname;
 
 /** Base-32 digits as bytes, five bits each. */

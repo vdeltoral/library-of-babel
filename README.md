@@ -1,12 +1,26 @@
 # The Library of Babel
 
-A browser game set in Borges' library, which holds every possible book of 410 pages. Walk through its hexagonal rooms, read any book on the shelves, and search for the one that contains your text. You can also throw books down the shaft or burn them.
+A functional, complete, true-to-scale re-creation of the [Library of Babel](https://en.wikipedia.org/wiki/The_Library_of_Babel) [[.pdf](https://libraryofbabel.app/pdf/Borges-The-Library-of-Babel.pdf)].
+
+This version is a browser game. Walk through the rooms, read any book on the shelves, and search for the one that contains your text. You can also throw books down the shaft or burn them.
 
 Play it at [thelibraryofbabel.pages.dev](https://thelibraryofbabel.pages.dev).
 
 ![The librarian in a hexagonal room of the library](docs/screenshot.webp)
 
 ![An open book, with the text of a search marked on the page](docs/book.webp)
+
+## What is it? (from Tom Snelling)
+
+The Library of Babel is a short story written by [Jorge Luis Borges](https://en.wikipedia.org/wiki/Jorge_Luis_Borges).
+
+It describes a library made up of an “indefinite, perhaps infinite” number of hexagonal rooms, each lined on four sides by a bookshelf of five shelves, each shelf containing thirty-two books. Each book is four hundred and ten pages of forty lines, each line of eighty characters.
+
+In the story, each book is made up of “twenty-five orthographic symbols” consisting of twenty-two lowercase letters, the comma, the full-stop, and the space. This version expands that to thirty-two symbols: the twenty-six lower-case letters of the English alphabet, the comma, full-stop, exclamation mark, question mark, hyphen, and space.
+
+In its pages, the library contains every possible combination of these characters. No two books are the same — meaning that the library is “total — perfect, complete, and whole”. Everything that ever has been, or ever will be written using these thirty-two characters is contained somewhere within the library.
+
+> All—the detailed history of the future, the autobiographies of the archangels, the faithful catalog of the Library, thousands and thousands of false catalogs, the proof of the falsity of those false catalogs, a proof of the falsity of the true catalog, the gnostic gospel of Basilides, the commentary upon that gospel, the commentary on the commentary on that gospel, the true story of your death, the translation of every book into every language, the interpolations of every book into all books, the treatise Bede could have written (but did not) on the mythology of the Saxon people, the lost books of Tacitus.
 
 ## Run it
 

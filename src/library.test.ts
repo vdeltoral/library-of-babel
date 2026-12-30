@@ -110,6 +110,10 @@ test("the room before the first is the last one", async () => {
   const last = g.mpz_to_string(x, 32);
   g.mpz_clear(x);
 
+  // the game knows the ends of this number: LAST_... in game/src/library.ts
+  assert.equal(last.length, 1311999);
+  assert.match(last, /^1j6cpj6c.*cpj6cpj6cpj6$/);
+
   const shelfmark = { wall: 4, shelf: 5, book: 32 };
   assert.deepEqual(await library.pages(parseRoom("0"), shelfmark, 7, 7), [
     await reference(last, "4.5.32.7"),
