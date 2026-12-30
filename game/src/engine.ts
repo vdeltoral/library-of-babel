@@ -1,5 +1,7 @@
 /* Who knows what is written in the books: a server, or a worker of this page. */
 
+import { newWorker } from "./new-worker";
+
 type Answer = { id: number; data?: unknown; error?: string };
 
 const calls = new Map<number, (answer: Answer) => void>();
@@ -8,9 +10,7 @@ let worker: Worker | null = null;
 /** Start to load the numbers that the worker needs. */
 export function prepareEngine(): void {
   if (!LOCAL_ENGINE || worker) return;
-  worker = new Worker(new URL("./engine.worker.ts", import.meta.url), {
-    type: "module",
-  });
+  worker = newWorker();
   const settle = (answer: Answer) => {
     calls.get(answer.id)?.(answer);
     calls.delete(answer.id);

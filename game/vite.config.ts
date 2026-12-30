@@ -79,12 +79,22 @@ function standalone(): Plugin {
   };
 }
 
+/** With a server, the worker and its numbers stay out of the build. */
+const served = (): Plugin => ({
+  name: "served",
+  enforce: "pre",
+  load: (id) =>
+    id === `${root}/src/new-worker.ts`
+      ? "export const newWorker = () => null;"
+      : null,
+});
+
 export default defineConfig(({ mode }) => {
   const alone = mode === "pages";
   return {
     root,
     define: { LOCAL_ENGINE: alone },
-    plugins: alone ? [standalone()] : [],
+    plugins: alone ? [standalone()] : [served()],
     resolve: {
       alias: alone
         ? {
