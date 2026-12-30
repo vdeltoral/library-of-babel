@@ -301,29 +301,81 @@ function bookcase(b: Builder, lines: InkLines, wall: Wall, side: number) {
     side
   );
 
+  // from the end of the bookcase to the wall with the door
+  const end = (APOTHEM - CASE_APOTHEM / 2) / Math.cos(Math.PI / 6);
+  const [t0, t1] = side % 2 ? [inner - 0.06, end] : [-end, -inner + 0.06];
+  const front = CASE_DEPTH - 0.004;
+  b.quad(
+    [
+      p(t0, PLINTH, front),
+      p(t1, PLINTH, front),
+      p(t1, WALL_HEIGHT, front),
+      p(t0, WALL_HEIGHT, front),
+    ],
+    boards(0, t1 - t0, 0, WALL_HEIGHT),
+    { texture: BOARDS, side, shade: 0.8 }
+  );
+  b.quad(
+    [
+      p(t0, 0, CASE_DEPTH),
+      p(t1, 0, CASE_DEPTH),
+      p(t1, PLINTH, CASE_DEPTH),
+      p(t0, PLINTH, CASE_DEPTH),
+    ],
+    plank(0, 0, t1 - t0),
+    { texture: FLOOR, shade: 0.9 }
+  );
+  b.quad(
+    [
+      p(t0, WALL_HEIGHT, front),
+      p(t1, WALL_HEIGHT, front),
+      p(side % 2 ? outer : t0, WALL_HEIGHT, 0.02),
+      p(side % 2 ? t0 : -outer, WALL_HEIGHT, 0.02),
+    ],
+    plank(2, 0, 0.5),
+    { texture: FLOOR, side, shade: 0.8 }
+  );
+  lines.add(p(t0, WALL_HEIGHT, front), p(t1, WALL_HEIGHT, front), 0.03, side);
+
   // shelves
   const depth = CASE_DEPTH - 0.03;
+  // they meet the shelves of the next wall in one corner, a panel in the other
+  const meet = (CASE_APOTHEM + 0.03) * TAN30;
+  const w0 = side % 2 ? -meet : -inner + 0.08;
+  const w1 = side % 2 ? inner - 0.08 : meet;
   for (let k = 1; k <= 5; k++) {
     const y = PLINTH + k * SHELF_STEP;
-    const w = (CASE_APOTHEM + 0.03) * TAN30;
     b.quad(
       [
-        p(-w, y - BOARD, depth),
-        p(w, y - BOARD, depth),
-        p(w, y, depth),
-        p(-w, y, depth),
+        p(w0, y - BOARD, depth),
+        p(w1, y - BOARD, depth),
+        p(w1, y, depth),
+        p(w0, y, depth),
       ],
       plank((k % 4) * 2, 0, CASE_WIDTH),
       { texture: FLOOR, side, shade: 1 }
     );
     b.quad(
-      [p(-w, y, depth), p(w, y, depth), p(outer, y, 0.02), p(-outer, y, 0.02)],
+      [p(w0, y, depth), p(w1, y, depth), p(outer, y, 0.02), p(-outer, y, 0.02)],
       plank(1, 0, CASE_WIDTH),
       { texture: FLOOR, side, shade: [0.8, 0.8, 0.3, 0.3] }
     );
-    lines.add(p(-w, y - BOARD, depth), p(w, y - BOARD, depth), 0.02, side);
-    lines.add(p(-w, y, depth), p(w, y, depth), 0.014, side);
+    lines.add(p(w0, y - BOARD, depth), p(w1, y - BOARD, depth), 0.02, side);
+    lines.add(p(w0, y, depth), p(w1, y, depth), 0.014, side);
   }
+
+  // the end of the case in the shared corner, seen when the next wall is down
+  const edge = side % 2 ? w0 : w1;
+  const back = side % 2 ? -outer : outer;
+  const [a, c] =
+    side % 2
+      ? [p(back, PLINTH, 0.02), p(edge, PLINTH, depth)]
+      : [p(edge, PLINTH, depth), p(back, PLINTH, 0.02)];
+  b.quad(
+    [a, c, lift(c, WALL_HEIGHT - PLINTH), lift(a, WALL_HEIGHT - PLINTH)],
+    boards(0, 0.6, 0, WALL_HEIGHT),
+    { texture: BOARDS, side, shade: 0.62 }
+  );
 
   // the sides of the posts
   for (const [t, facing] of [
@@ -432,36 +484,11 @@ function alcove(b: Builder, lines: InkLines) {
     );
     lines.add(lift(from, height), lift(to, height), 0.045, side);
   };
-  panel([left, 0, ALCOVE_BACK], [right, 0, ALCOVE_BACK], Side.AlcoveNorth, 0.7);
-  panel([right, 0, ALCOVE_BACK], [right, 0, front], Side.AlcoveEast, 0.55);
-  panel([left, 0, front], [left, 0, ALCOVE_BACK], Side.AlcoveWest, 0.55);
+  panel([left, 0, ALCOVE_BACK], [right, 0, ALCOVE_BACK], Side.AlcoveNorth, 1);
+  panel([right, 0, ALCOVE_BACK], [right, 0, front], Side.AlcoveEast, 0.85);
+  panel([left, 0, front], [left, 0, ALCOVE_BACK], Side.AlcoveWest, 0.85);
   lines.add([left, 0, ALCOVE_BACK], [left, height, ALCOVE_BACK], 0.03, 8);
   lines.add([right, 0, ALCOVE_BACK], [right, height, ALCOVE_BACK], 0.03, 8);
-
-  // a shallow niche in the south wall
-  const z = HALL_HALF + 0.42;
-  const n0 = STAIR_X - 0.8;
-  const n1 = STAIR_X + 0.8;
-  b.quad(
-    [
-      [n1, 0, z],
-      [n0, 0, z],
-      [n0, height, z],
-      [n1, height, z],
-    ],
-    boards(0, 1.6, 0, height),
-    { texture: BOARDS, side: Side.HallSouth, shade: 0.45 }
-  );
-  b.quad(
-    [
-      [n0, 0.002, z],
-      [n1, 0.002, z],
-      [n1, 0.002, HALL_HALF],
-      [n0, 0.002, HALL_HALF],
-    ],
-    plank(1, 0, 1.6),
-    { texture: FLOOR, shade: 0.6 }
-  );
 }
 
 function stairs(b: Builder, lines: InkLines) {
@@ -584,8 +611,10 @@ const shellFragment = String.raw`
   void main() {
     float ragged = trimEdges();
     vec3 albedo = vTexture < 0.5
-      ? texture(tFloor, vUv).rgb * vec3(0.86, 0.84, 0.82)
+      ? texture(tFloor, vUv).rgb
       : texture(tBoards, vUv).rgb;
+    if (vTexture < 0.5) // the planks are redder than the rest of the drawings
+      albedo = mix(vec3(dot(albedo, vec3(0.3, 0.6, 0.1))), albedo, 0.74) * vec3(0.90, 0.88, 0.87);
     float facing = vNormal.y > 0.7 ? 1.0 : 0.88;
     outColor = finish(ink(albedo, facing, 0.0, ragged), 1.0);
   }
@@ -606,15 +635,14 @@ const cutVertex = String.raw`
 
 const cutFragment = String.raw`
   uniform sampler2D tWalls;
-  uniform float uOpen;
   in vec2 vUv;
 
   void main() {
     vec4 drawn = texture(tWalls, vUv);
     if (drawn.a < 0.04) discard;
     float ragged = trimEdges();
-    if (uOpen > 0.0 && ragged * 0.7 + 0.15 < uOpen) discard;
-    vec3 albedo = drawn.rgb / drawn.a;
+    // close by, the frame must not outshine the books
+    vec3 albedo = drawn.rgb / drawn.a * (1.0 - 0.42 * uOpen);
     outColor = finish(ink(albedo, 1.0, 0.0, ragged), cutout(drawn.a));
   }
 `;
@@ -763,7 +791,7 @@ export const cutoutMaterial = (walls: THREE.Texture) =>
   inkMaterial({
     vertex: cutVertex,
     fragment: cutFragment,
-    uniforms: { tWalls: { value: walls }, uOpen: { value: 0 } },
+    uniforms: { tWalls: { value: walls } },
     cutout: true,
     side: THREE.DoubleSide,
   });

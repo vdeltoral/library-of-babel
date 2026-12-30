@@ -315,7 +315,9 @@ ICONS = (
 
 
 def make_interface():
-    save(resize(trim(load("uibook")), w=1500), "book", 84)
+    book = resize(trim(load("uibook")), w=1500)
+    save(book, "book", 84)
+    save(book.crop((750, 0, 1500, book.height)), "page", 84)
     save(resize(trim(load("uipanel")), w=1200), "panel", 84)
     for name, im in zip(ICONS, grid(load("icons"), 4, 4)):
         box = max(im.size)

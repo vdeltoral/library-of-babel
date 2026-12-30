@@ -43,6 +43,9 @@ export const STAIR_STEPS = 15;
 export const ALCOVE_HALF = 1.12;
 export const ALCOVE_BACK = STAIR_Z - 1.12;
 
+/** The candles across from the stairs. */
+export const CANDLE_Z = HALL_HALF - 0.2;
+
 /** Rooms from one floor to the floor above it: "100" in the library's digits. */
 export const ROOMS_PER_FLOOR = 1024n;
 

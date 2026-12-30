@@ -1,0 +1,872 @@
+:root {
+  --ink: #15100d;
+  --dark: #030202;
+  --paper: #dcbd86;
+  --paper-light: #ecd3a2;
+  --wood: #6b4f3c;
+  --wood-dark: #3b2a21;
+  --red: #8a3f3b;
+  --gap: 10px;
+  --safe-t: max(var(--gap), env(safe-area-inset-top));
+  --safe-r: max(var(--gap), env(safe-area-inset-right));
+  --safe-b: max(var(--gap), env(safe-area-inset-bottom));
+  --safe-l: max(var(--gap), env(safe-area-inset-left));
+  /* no two corners alike, as if cut by hand */
+  --wobble: 13px 8px 15px 9px / 9px 14px 8px 13px;
+  color-scheme: dark;
+  font: 18px/1.3 "IM Fell DW Pica", Georgia, serif;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: var(--dark);
+  color: var(--paper);
+  -webkit-text-size-adjust: 100%;
+}
+
+#scene {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+h1,
+h2 {
+  margin: 0;
+  font-family: "IM Fell DW Pica SC", "IM Fell DW Pica", serif;
+  font-weight: 400;
+}
+
+/* ---- controls */
+
+button {
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper);
+  border: 2.5px solid var(--ink);
+  border-radius: var(--wobble);
+  box-shadow: 0 0 0 1.5px #a07a4b inset, 0 3px 0 var(--ink), 0 5px 12px #0009;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  transition: translate 0.12s, background-color 0.12s;
+}
+
+button:hover {
+  background: var(--paper-light);
+}
+
+button:active {
+  translate: 0 2px;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2.5px solid var(--paper-light);
+  outline-offset: 3px;
+}
+
+button.wide {
+  padding: 8px 26px 9px;
+  font-size: 1.15rem;
+}
+
+button.icon {
+  position: relative;
+  width: 50px;
+  height: 50px;
+  padding: 0;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--wood);
+}
+
+button.icon:hover {
+  background: #7f5f49;
+}
+
+button.icon img {
+  width: 36px;
+  height: 36px;
+  pointer-events: none;
+}
+
+button.flip img {
+  scale: -1 1;
+}
+
+/* the name of a button, while it is pointed at */
+button.icon::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 9px);
+  right: 0;
+  z-index: 3;
+  padding: 2px 9px 3px;
+  font-size: 0.9rem;
+  white-space: nowrap;
+  color: var(--paper);
+  background: var(--ink);
+  border: 1.5px solid var(--wood);
+  border-radius: var(--wobble);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.12s;
+}
+
+@media (hover: hover) {
+  button.icon:hover::after {
+    opacity: 1;
+    visibility: visible;
+  }
+}
+
+button.icon:focus-visible::after {
+  opacity: 1;
+  visibility: visible;
+}
+
+.turns button.icon::after,
+footer button.icon::after {
+  top: auto;
+  bottom: calc(100% + 7px);
+}
+
+footer button.flip::after {
+  right: auto;
+  left: 0;
+}
+
+/* ---- around the picture */
+
+.hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+
+.hud > * {
+  position: absolute;
+  transition: opacity 0.25s;
+}
+
+.hud button {
+  pointer-events: auto;
+}
+
+.hud .top {
+  top: var(--safe-t);
+  left: var(--safe-l);
+}
+
+.plaque,
+.volume {
+  width: fit-content;
+  padding: 5px 15px 7px;
+  background: var(--ink);
+  color: var(--paper);
+  border: 2px solid var(--wood);
+  border-radius: var(--wobble);
+  font-size: 1.05rem;
+  white-space: nowrap;
+}
+
+.hud .volume {
+  left: 50%;
+  bottom: calc(var(--safe-b) + 4px);
+  translate: -50% 0;
+}
+
+.volume:empty {
+  display: none;
+}
+
+.hud nav {
+  top: var(--safe-t);
+  right: var(--safe-r);
+  display: flex;
+  gap: 8px;
+}
+
+.hud .turns {
+  right: var(--safe-r);
+  bottom: var(--safe-b);
+  display: flex;
+  gap: 8px;
+}
+
+.hud .leave {
+  top: var(--safe-t);
+  right: var(--safe-r);
+}
+
+.hud .offers {
+  left: 50%;
+  bottom: calc(var(--safe-b) + 6px);
+  translate: -50% 0;
+  display: flex;
+  gap: 10px;
+}
+
+button.action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 14px 5px 8px;
+  font-size: 1.15rem;
+}
+
+button.action img {
+  width: 38px;
+  height: 38px;
+}
+
+kbd {
+  font: inherit;
+  font-size: 0.8rem;
+  padding: 0 7px 1px;
+  color: var(--paper);
+  background: var(--ink);
+  border-radius: 6px 4px 7px 5px;
+}
+
+@media (hover: none) {
+  kbd {
+    display: none;
+  }
+}
+
+.hud:not([data-mode="walk"], [data-mode="climb"]) :is(nav, .turns),
+.hud:not([data-mode="walk"]) .offers,
+.hud:is([data-mode="still"], [data-mode="leap"], [data-mode="fall"]) .top,
+.hud:not([data-mode="shelf"]) :is(.leave, .volume) {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.stick {
+  position: fixed;
+  left: -52px;
+  top: -52px;
+  width: 104px;
+  height: 104px;
+  border: 3px solid #dcbd8677;
+  border-radius: 49% 51% 52% 48% / 51% 48% 52% 49%;
+  background: #15100d66;
+  pointer-events: none;
+}
+
+.stick div {
+  position: absolute;
+  inset: 25px;
+  border: 2.5px solid var(--ink);
+  border-radius: 52% 48% 49% 51% / 48% 52% 48% 52%;
+  background: var(--paper);
+  opacity: 0.85;
+}
+
+/* ---- the title */
+
+#title {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: calc(var(--safe-t) + 6dvh) 24px calc(var(--safe-b) + 3dvh);
+  text-align: center;
+  transition: opacity 0.8s;
+}
+
+#title.gone {
+  opacity: 0;
+  pointer-events: none;
+}
+
+#title h1 {
+  font-size: clamp(2.5rem, min(8.6vw, 11dvh), 5.6rem);
+  line-height: 1;
+  color: var(--paper);
+  text-wrap: balance;
+  margin-bottom: auto;
+}
+
+#title small {
+  font: 0.7em/1 "IM Fell DW Pica", serif;
+}
+
+#title button {
+  font-size: 1.5rem;
+}
+
+#title a {
+  margin-top: 18px;
+  color: #a58c66;
+}
+
+/* while the drawings load, the button fills up */
+#title:not(.ready) button {
+  opacity: 1;
+  color: transparent;
+  background: linear-gradient(
+    90deg,
+    var(--paper) calc(var(--done, 0) * 100%),
+    var(--wood-dark) 0
+  );
+}
+
+#title.failed button,
+.fault:empty {
+  display: none;
+}
+
+.fault {
+  margin: 0;
+}
+
+/* ---- windows */
+
+dialog {
+  border: 0;
+  padding: 0;
+  color: var(--ink);
+  background: none;
+  overscroll-behavior: contain;
+  opacity: 0;
+  transition: opacity 0.22s, transform 0.22s, display 0.22s allow-discrete,
+    overlay 0.22s allow-discrete;
+}
+
+dialog:focus {
+  outline: none;
+}
+
+dialog::backdrop {
+  background: #0000;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  transition: background-color 0.22s, display 0.22s allow-discrete,
+    overlay 0.22s allow-discrete;
+}
+
+dialog[open] {
+  opacity: 1;
+}
+
+dialog[open]::backdrop {
+  background: #020101b8;
+}
+
+@starting-style {
+  dialog[open] {
+    opacity: 0;
+  }
+  dialog[open]::backdrop {
+    background: #0000;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog {
+    transform: translateY(26px) rotate(-0.6deg);
+  }
+  dialog[open] {
+    transform: none;
+  }
+  @starting-style {
+    dialog[open] {
+      transform: translateY(26px) rotate(-0.6deg);
+    }
+  }
+}
+
+dialog header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+dialog h2 {
+  flex: 1;
+  font-size: 1.7rem;
+  line-height: 1.1;
+}
+
+.panel {
+  width: min(560px, 100vw - 20px);
+  max-height: calc(100dvh - 24px);
+  border-style: solid;
+  border-width: 52px 46px 50px;
+  border-image: url("/art/panel.webp") 158 128 158 128 fill / 62px 50px;
+}
+
+.panel[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.panel form {
+  min-height: 0;
+  margin: -4px;
+  padding: 4px;
+  overflow-y: auto;
+  scrollbar-width: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+
+textarea {
+  flex: none;
+  width: 100%;
+  resize: none;
+  padding: 9px 12px;
+  font: inherit;
+  font-size: 1.15rem;
+  color: var(--ink);
+  background: #f0dcb1;
+  border: 2.5px solid var(--ink);
+  border-radius: var(--wobble);
+  outline: none;
+}
+
+textarea:focus-visible,
+.jump input:focus-visible {
+  outline: 2.5px solid var(--red);
+  outline-offset: 1px;
+}
+
+.panel button:focus-visible {
+  outline-color: var(--red);
+}
+
+.modes {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px 16px;
+}
+
+.modes label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 30px;
+  cursor: pointer;
+}
+
+.modes input {
+  appearance: none;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  border: 2.5px solid var(--ink);
+  border-radius: 48% 52% 50% 50% / 52% 48% 52% 48%;
+  background: #f0dcb1;
+  cursor: pointer;
+}
+
+.modes input:checked {
+  background: radial-gradient(var(--red) 42%, #f0dcb1 48%);
+}
+
+.modes input:focus-visible {
+  outline-color: var(--red);
+}
+
+.bookmarks ul {
+  list-style: none;
+  margin: 0;
+  padding: 3px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-height: 60px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--wood) transparent;
+}
+
+.bookmarks li {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.bookmarks li.none {
+  padding: 14px 4px;
+}
+
+.bookmarks .go {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 12px 6px;
+  text-align: left;
+  line-height: 1.2;
+}
+
+.bookmarks strong,
+.bookmarks span {
+  display: block;
+  font-weight: 400;
+}
+
+.bookmarks strong {
+  font-size: 1.1rem;
+}
+
+.bookmarks > button {
+  align-self: center;
+  flex: none;
+}
+
+.bookmarks li button.icon {
+  height: auto;
+  min-height: 46px;
+}
+
+/* ---- an open book */
+
+.reader {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  padding: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l);
+}
+
+.reader[open] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.reader > header,
+.reader > footer {
+  flex: none;
+  width: 100%;
+  max-width: 1180px;
+}
+
+.reader h2 {
+  font: 1.15rem/1.2 "IM Fell DW Pica", serif;
+  color: var(--paper);
+}
+
+.reader footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+}
+
+.jump {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--paper);
+}
+
+.jump input {
+  width: 3.4em;
+  padding: 5px 4px 6px;
+  font: inherit;
+  text-align: center;
+  color: var(--ink);
+  background: var(--paper);
+  border: 2.5px solid var(--ink);
+  border-radius: var(--wobble);
+}
+
+.book {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: 860px;
+  perspective: 2600px;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: pan-y pinch-zoom;
+}
+
+.sheet {
+  position: absolute;
+  inset: 0;
+  color: #2a1a12;
+}
+
+.spread .sheet {
+  background: url("/art/book.webp") 100% 0 / 200% 100%;
+}
+
+/* one page of any shape: the edges keep their drawing, the middle stretches */
+.reader:not(.spread) .sheet {
+  --k: clamp(0.34px, min(0.1vw, 0.1dvh), 0.9px);
+  border-image: url("/art/page.webp") 150 230 150 70 fill / calc(150 * var(--k))
+    calc(230 * var(--k)) calc(150 * var(--k)) calc(70 * var(--k));
+}
+
+.reader:not(.spread) .text {
+  inset: calc(78 * var(--k)) calc(146 * var(--k)) calc(112 * var(--k))
+    calc(50 * var(--k));
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.reader:not(.spread) .folio {
+  right: calc(100 * var(--k));
+  bottom: calc(66 * var(--k));
+}
+
+.sheet .text {
+  position: absolute;
+  transition: opacity 0.15s;
+}
+
+.waiting > .sheet .text {
+  opacity: 0.25;
+}
+
+.line {
+  white-space: pre;
+}
+
+.folio {
+  position: absolute;
+  left: 0;
+  right: 5%;
+  bottom: 6.6%;
+  text-align: center;
+  font-size: 0.85rem;
+  line-height: 1;
+}
+
+mark {
+  color: inherit;
+  background: #b4524455;
+  box-shadow: 0 0 0 2px #b4524455;
+  border-radius: 3px;
+}
+
+.reader:not(.spread) .book > .left,
+.reader:not(.spread) .back {
+  display: none;
+}
+
+/* only the paper of the drawing turns, not the cover */
+.leaf .right {
+  clip-path: inset(3.4% 15.4% 4.6% 0);
+}
+
+.leaf .left {
+  clip-path: inset(3.4% 0 4.6% 15.9%);
+}
+
+body:has(.reader[open]) .hud {
+  opacity: 0;
+}
+
+.leaf {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+}
+
+.face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.spread .book {
+  flex: none;
+  height: min(100dvh - 140px, (100vw - 40px) / 1.4985);
+  width: auto;
+  max-width: none;
+  aspect-ratio: 1500 / 1001;
+  margin-block: auto;
+}
+
+.spread .sheet {
+  width: 50%;
+}
+
+.spread .sheet.right {
+  left: 50%;
+}
+
+.spread .sheet.left {
+  background-position: 0 0;
+}
+
+.spread .right .text {
+  inset: 7% 18.5% 11% 8%;
+}
+
+.spread .left .text {
+  inset: 7% 7% 11% 19.5%;
+}
+
+.spread .right .folio {
+  right: 10%;
+}
+
+.spread .left .folio {
+  left: 12%;
+  right: 0;
+}
+
+.spread .leaf {
+  left: 50%;
+  width: 50%;
+  transform-origin: 0 50%;
+}
+
+.spread .leaf .sheet {
+  left: 0;
+  width: 100%;
+}
+
+.spread .leaf .back {
+  transform: rotateY(180deg);
+}
+
+/* ---- notes */
+
+.toast {
+  position: fixed;
+  inset: auto auto calc(var(--safe-b) + 74px) 50%;
+  translate: -50% 0;
+  max-width: calc(100vw - 32px);
+  margin: 0;
+  padding: 8px 20px 10px;
+  color: var(--paper);
+  background: var(--ink);
+  border: 2px solid var(--wood);
+  border-radius: var(--wobble);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 620px) {
+  .hud nav {
+    flex-direction: column;
+  }
+
+  .hud .offers {
+    bottom: calc(var(--safe-b) + 66px);
+  }
+
+  .panel {
+    border-width: 38px 30px 36px;
+    border-image-width: 46px 37px;
+  }
+
+  .folio {
+    display: none;
+  }
+}
+
+@media (max-height: 520px) {
+  .folio {
+    display: none;
+  }
+
+  /* the controls stand beside the book */
+  .reader[open] {
+    flex-direction: row-reverse;
+    align-items: stretch;
+  }
+
+  .reader > header,
+  .reader > footer,
+  .jump {
+    width: auto;
+    flex-direction: column;
+  }
+
+  .reader > footer {
+    flex-direction: column-reverse;
+    justify-content: flex-start;
+    gap: 10px;
+  }
+
+  .reader header h2 {
+    order: 1;
+    flex: none;
+    width: 62px;
+    font-size: 1rem;
+    text-align: center;
+  }
+
+  .reader header button:last-child {
+    order: -1;
+  }
+
+  .jump {
+    gap: 3px;
+    font-size: 1rem;
+    line-height: 1.1;
+  }
+
+  .book {
+    max-width: none;
+  }
+
+  .panel {
+    border-width: 30px 40px;
+    border-image-width: 38px 31px;
+  }
+
+  .panel[open],
+  .panel form {
+    gap: 8px;
+  }
+
+  .panel textarea {
+    height: 66px;
+  }
+
+  .panel .modes {
+    gap: 2px 16px;
+  }
+
+  .panel button.wide {
+    padding-block: 4px 5px;
+  }
+}

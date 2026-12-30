@@ -8,6 +8,8 @@
 
 import * as THREE from "three";
 import {
+  CANDLE_Z,
+  FLOOR_HEIGHT,
   LAMPS,
   LAMP_HEIGHT,
   PITCH,
@@ -29,8 +31,8 @@ export const shared = {
   uLantern: { value: new THREE.Vector4(0, 1, 0, 1) },
   /** The light of the book that is being looked for. */
   uGoal: { value: new THREE.Vector4(0, 1, 0, 0) },
-  /** The librarian's feet. */
-  uFeet: { value: new THREE.Vector3() },
+  /** How far the wall that is being looked at has opened, 0 to 1. */
+  uOpen: { value: 0 },
   /** Horizontal unit vectors to the right of the screen and to the camera. */
   uRight: { value: new THREE.Vector3(1, 0, 0) },
   uToward: { value: new THREE.Vector3(0, 0, 1) },
@@ -96,7 +98,7 @@ export const fragmentCommon = glsl`
   uniform vec3 uToward;
   uniform vec4 uLantern;
   uniform vec4 uGoal;
-  uniform vec3 uFeet;
+  uniform float uOpen;
   uniform vec4 uIris;
   uniform sampler2D uHatch;
   uniform sampler2D uNoise;
@@ -125,8 +127,15 @@ export const fragmentCommon = glsl`
     vec3 a = cell + vec3(${float(LAMPS[0].x)}, 0.0, ${float(LAMPS[0].z)});
     vec3 b = cell + vec3(${float(LAMPS[1].x)}, 0.0, ${float(LAMPS[1].z)});
     vec3 c = a + vec3(${float(PITCH)}, 0.0, 0.0);
+    vec3 candle = vec3(vCell.x + ${float(STAIR_X)}, vCell.y + 1.5, ${float(
+  CANDLE_Z - 1.2
+)});
+    float flame = 0.80 + 0.05 * sin(uTime * 13.0 + vCell.z * 40.0) + 0.04 * sin(uTime * 7.1);
     return falloff(a, 6.4) * vLamps.x + falloff(b, 6.4) * vLamps.y +
-           falloff(c, 6.4) * vLamps.z;
+           falloff(c, 6.4) * vLamps.z +
+           max(falloff(candle, 5.4), falloff(candle - vec3(${float(
+             PITCH
+           )}, 0.0, 0.0), 5.4)) * flame;
   }
 
   // the floor below shows through the shaft and the stairwell of this one
@@ -157,6 +166,11 @@ export const fragmentCommon = glsl`
       hole = uHole.z - distance(sight, uHole.xy)
            + (texture(uNoise, sight * 0.11).b - 0.5) * 1.6;
     if (below ? (hole < 0.0 && !throughFloor(sight)) : hole > 0.0) discard;
+    // and a floor further down only through the shaft of the one between
+    if (vCell.y < uFloor - ${float(FLOOR_HEIGHT + 1)} &&
+        !throughFloor(sight - uToward.xz * ${float(
+          FLOOR_HEIGHT
+        )} * uSlope)) discard;
     return ragged;
   }
 
@@ -168,12 +182,14 @@ export const fragmentCommon = glsl`
 
     // the hand does not draw an even edge
     light *= 0.82 + 0.36 * texture(uNoise, vLocal.xz * 0.045 + vLocal.y * 0.031 + vCell.z).g;
+    // bright light stops short of bleaching the paper
+    light = 1.12 * (1.0 - exp(-light * 1.25));
     light = max(light, own);
 
-    vec3 dusk = vec3(0.135, 0.155, 0.170) * (0.35 + 0.65 * vShade) * vCell.w;
-    vec3 warm = mix(vec3(0.80, 0.42, 0.24), vec3(1.10, 0.90, 0.64),
+    vec3 dusk = vec3(0.200, 0.222, 0.245) * (0.35 + 0.65 * vShade) * vCell.w;
+    vec3 warm = mix(vec3(0.82, 0.60, 0.44), vec3(1.12, 0.98, 0.76),
                     smoothstep(0.10, 0.95, light));
-    vec3 color = albedo * (dusk + warm * light * 1.12 + vec3(0.62, 0.80, 0.62) * goal);
+    vec3 color = albedo * (dusk + warm * light * 1.36 + vec3(0.62, 0.80, 0.62) * goal);
 
     // strokes, from sparse to dense
     float tone = light + goal * 0.8 + 0.05 * vCell.w;
@@ -191,14 +207,19 @@ export const fragmentCommon = glsl`
     return color;
   }
 
+  // 0 in the visible disc, 1 in the dark around it
+  float outside() {
+    float edge = texture(uNoise, gl_FragCoord.xy / 1100.0).b - 0.5;
+    float iris = distance(gl_FragCoord.xy, uIris.xy) + edge * uIris.w * 0.55;
+    return smoothstep(uIris.z, uIris.z + uIris.w, iris);
+  }
+
   vec4 finish(vec3 color, float alpha) {
     vec2 at = gl_FragCoord.xy;
     vec3 noise = texture(uNoise, at / 256.0 / max(1.0, uScale / 110.0)).rgb;
     color *= 0.86 + 0.28 * noise.r;
 
-    float edge = texture(uNoise, at / 900.0).b - 0.5;
-    float iris = distance(at, uIris.xy) + edge * uIris.w * 1.2;
-    color = mix(color, INK * 0.4, smoothstep(uIris.z, uIris.z + uIris.w, iris));
+    color = mix(color, INK * 0.4, outside());
     return vec4(color, alpha);
   }
 
@@ -210,6 +231,8 @@ export const fragmentCommon = glsl`
 
 /** The colour of the dark, as `finish` leaves it. */
 export const DARK = new THREE.Color(0.012, 0.0088, 0.008);
+// colours are written as they are stored
+THREE.ColorManagement.enabled = false;
 
 /** A material in the shared style. */
 export function inkMaterial(options: {
