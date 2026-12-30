@@ -55,6 +55,7 @@ async function answer(path: string, body: unknown): Promise<unknown> {
   const [what, ...rest] = path.split("/").map(decodeURIComponent);
   if (what === "room") return service.room(rest[0]);
   if (what === "book") return service.book(rest[0], rest[1], rest[2]);
+  if (what === "number") return service.number(rest[0]);
   if (what === "random") return service.random();
   if (what === "search") return service.search(body);
   throw new LibraryError("Not found", 404);

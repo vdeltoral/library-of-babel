@@ -101,6 +101,9 @@ export default defineConfig(({ mode }) => {
     worker: { format: "es", plugins: () => (alone ? [standalone()] : []) },
     build: {
       outDir: alone ? "../dist/pages" : "../dist/game",
+      rollupOptions: {
+        input: [`${root}/index.html`, `${root}/fullref.html`],
+      },
       emptyOutDir: true,
       target: ["es2022", "safari16"],
       chunkSizeWarningLimit: 900,

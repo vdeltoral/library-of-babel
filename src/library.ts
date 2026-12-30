@@ -261,7 +261,27 @@ export class Library {
 
   /** The full number of a stored room, which is a number or a recipe. */
   roomDigits(value: string): string {
-    return value.startsWith("{") ? this.build(value).digits : value;
+    if (!value.startsWith("{")) return value;
+    const anchor = this.build(value);
+    this.release(anchor);
+    return anchor.digits;
+  }
+
+  /** The full number of a room, as the text pages count them. */
+  async roomNumber({ anchor, offset }: Room): Promise<string> {
+    const { g } = this;
+    const from = anchor === null ? null : (await this.anchor(anchor)).digits;
+    if (from === null && offset > 0n) return offset.toString(32);
+
+    const room = this.number(from ?? undefined);
+    if (from === null) g.mpz_tdiv_q_ui(room, this.numbers.N, ROOM_BOOKS);
+    const steps = this.number((offset < 0n ? -offset : offset).toString(32));
+    if (offset < 0n) g.mpz_sub(room, room, steps);
+    else g.mpz_add(room, room, steps);
+    const digits = g.mpz_to_string(room, 32);
+    this.free(room);
+    this.free(steps);
+    return digits;
   }
 
   private async create(recipe: Recipe): Promise<Anchor> {
@@ -274,6 +294,9 @@ export class Library {
   }
 
   private remember(anchor: Anchor): Anchor {
+    // two questions at the same time can build the same anchor
+    const twin = this.anchors.get(anchor.id);
+    if (twin && twin !== anchor) this.release(twin);
     this.anchors.set(anchor.id, anchor);
     if (this.anchors.size > ANCHOR_CACHE) {
       const [id, oldest] = this.anchors.entries().next().value as [
@@ -281,9 +304,15 @@ export class Library {
         Anchor
       ];
       this.anchors.delete(id);
-      if (oldest.base !== null) this.free(oldest.base);
+      this.release(oldest);
     }
     return anchor;
+  }
+
+  /** Give the memory of an anchor back. Its base can be built again. */
+  private release(anchor: Anchor): void {
+    if (anchor.base !== null) this.free(anchor.base);
+    anchor.base = null;
   }
 
   private build(value: string): Anchor {

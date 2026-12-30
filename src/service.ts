@@ -71,6 +71,10 @@ export class Service {
     };
   }
 
+  async number(address: string) {
+    return { number: await this.library.roomNumber(parseRoom(address)) };
+  }
+
   async random() {
     return this.describe((await this.library.random()).id);
   }

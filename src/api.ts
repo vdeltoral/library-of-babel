@@ -38,6 +38,11 @@ export function apiRouter(library: Library): Router {
     keep(ctx);
   });
 
+  router.get("/number/:room", async (ctx) => {
+    ctx.body = await service.number(ctx.params.room);
+    keep(ctx);
+  });
+
   router.post("/random", async (ctx) => {
     ctx.body = await service.random();
   });

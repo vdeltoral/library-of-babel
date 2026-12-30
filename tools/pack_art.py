@@ -425,6 +425,8 @@ def make_interface():
     icons |= {"menu": extras[0], "point": extras[1], "shelf": extras[2]}
     foot, hand = blobs(load("foot"), 2)
     icons |= {"walk": running(foot), "warm": hand}
+    quill, scroll = blobs(load("notes"), 2)
+    icons |= {"words": quill, "reference": scroll}
     for name, im in icons.items():
         box = max(im.size)
         square = Image.new("RGBA", (box, box))

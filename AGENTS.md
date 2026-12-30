@@ -44,6 +44,8 @@ HOST=127.0.0.1 PORT=3000 DATA_DIR=./data yarn start
 - A room address is a short base-32 number (`a3f`), a count from the end (`0`, `-1`), or an anchor with an offset (`@id+5`). An anchor is a stored recipe of about 100 bytes, because a full room number takes 1.3 MB.
 - Links to a place are `/at/<room>[.<wall>.<shelf>.<book>.<page>]`. A link opens its place at once, without the main menu, unless the saved game is in the same place.
 - Rooms are numbered from 1. The game shows rooms `0`, `-1` and so on with the ends of their real numbers, `1j6cp…6cpj6`.
+- `/fullref.html#<room>.<wall>.<shelf>.<book>.<page>` shows the whole room number as plain text. Tom Snelling's `/fullref/` and `/ref/` take the same number.
+- Word highlights use `src/public/words.txt`, as the text pages do, but with a hand-made list for words of two letters.
 - Work on `master`. There are no feature branches.
 - `/` serves the game only if `dist/game/index.html` exists when the server starts. Upstream's home page is always at `/text`.
 - Without a store, an anchor is its own recipe: `@~r<seed>` or `@~s<seed><mode><text>`. The server reads those addresses too. Addresses over 1800 characters go after a `#`.

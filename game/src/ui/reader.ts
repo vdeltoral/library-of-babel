@@ -1,9 +1,21 @@
 /* An open book: two pages next to each other, or one on a small screen. */
 
 import { CHARS, LINES, PAGES, PAGE_LENGTH } from "../../../src/constants";
-import { Goal, Room, Shelfmark, titleOf, Volume } from "../library";
+import {
+  addressOf,
+  formatPlace,
+  Goal,
+  Room,
+  Shelfmark,
+  titleOf,
+  Volume,
+} from "../library";
 import { Sound } from "../sound";
+import { findWords, loadWords, Range } from "../words";
 import { h, icon, iconButton, modal, toast } from "./dom";
+
+/** Where the choice to highlight words is kept. */
+const KEY = "babel.words";
 
 const FONT = '"IM Fell DW Pica"';
 
@@ -34,7 +46,8 @@ function typeset(
   into: HTMLElement,
   text: string,
   page: number,
-  mark: Mark
+  mark: Mark,
+  words: Range[]
 ): void {
   const width = into.clientWidth;
   const height = into.clientHeight;
@@ -68,6 +81,22 @@ function typeset(
   const from = mark ? mark.start - (page - 1) * PAGE_LENGTH : 0;
   const to = mark ? from + mark.length : 0;
   const rows: HTMLElement[] = [];
+  /** A piece of a row, with its words highlighted. */
+  const piece = (start: number, end: number): (Node | string)[] => {
+    const parts: (Node | string)[] = [];
+    let at = start;
+    for (const word of words) {
+      const a = Math.max(at, word.start);
+      const b = Math.min(end, word.end);
+      if (b <= a) continue;
+      parts.push(
+        text.slice(at, a),
+        h("span", { class: "word" }, text.slice(a, b))
+      );
+      at = b;
+    }
+    return [...parts, text.slice(at, end)];
+  };
   for (let i = 0; i < lines; i++) {
     const start = i * chars;
     const row = text.slice(start, start + chars);
@@ -82,11 +111,11 @@ function typeset(
     const b = Math.max(0, Math.min(row.length, to - start));
     if (b > a)
       line.append(
-        row.slice(0, a),
-        h("mark", {}, row.slice(a, b)),
-        row.slice(b)
+        ...piece(start, start + a),
+        h("mark", {}, ...piece(start + a, start + b)),
+        ...piece(start + b, start + row.length)
       );
-    else line.append(row);
+    else line.append(...piece(start, start + row.length));
     rows.push(line);
   }
   into.style.fontSize = `${size}px`;
@@ -126,10 +155,28 @@ export class Reader {
     icon("shelf"),
     h("span", {}, "Take shelf")
   );
+  private readonly words = h(
+    "button",
+    {
+      type: "button",
+      class: "action",
+      "aria-label": "Highlight English words",
+      click: () => void this.highlight(),
+    },
+    icon("words"),
+    h("span", {}, "Highlight English words")
+  );
+  private readonly reference = h(
+    "a",
+    { class: "action", target: "_blank", "aria-label": "Full reference" },
+    icon("reference"),
+    h("span", {}, "Full reference")
+  );
   private readonly back: HTMLButtonElement;
   private readonly forward: HTMLButtonElement;
   private volume: Volume | null = null;
   private mark: Mark;
+  private highlights = localStorage.getItem(KEY) === "on";
   private page = 1;
   private turning = false;
   private request = 0;
@@ -206,8 +253,15 @@ export class Reader {
         )
       ),
       this.book,
-      h("footer", {}, this.back, jump, this.forward)
+      h(
+        "footer",
+        {},
+        this.words,
+        h("div", { class: "turns" }, this.back, jump, this.forward),
+        this.reference
+      )
     );
+    this.words.ariaPressed = `${this.highlights}`;
     this.dialog.addEventListener("close", () => {
       this.volume = null;
       actions.closed();
@@ -296,8 +350,15 @@ export class Reader {
       return;
     }
     const text = await this.volume.page(page);
+    const words = this.highlights ? await loadWords().catch(() => null) : null;
     target.number.textContent = `${page}`;
-    typeset(target.text, text, page, this.mark);
+    typeset(
+      target.text,
+      text,
+      page,
+      this.mark,
+      words ? findWords(text, words) : []
+    );
   }
 
   private async show(page: number): Promise<void> {
@@ -307,6 +368,10 @@ export class Reader {
     this.dialog.classList.toggle("spread", spread);
     this.numbers();
     this.actions.turned(page);
+    if (volume) {
+      const place = { room: addressOf(volume.room), mark: volume.mark, page };
+      this.reference.href = `/fullref.html#${formatPlace(place)}`;
+    }
     this.book.classList.add("waiting");
     try {
       await document.fonts.load(`20px ${FONT}`);
@@ -322,6 +387,34 @@ export class Reader {
       toast((e as Error).message);
     }
     if (request === this.request) this.book.classList.remove("waiting");
+  }
+
+  /** Highlight the English words, or stop it. */
+  private async highlight(): Promise<void> {
+    const on = !this.highlights;
+    try {
+      if (on) await loadWords();
+    } catch (e) {
+      toast((e as Error).message);
+      return;
+    }
+    this.highlights = on;
+    this.words.ariaPressed = `${on}`;
+    try {
+      localStorage.setItem(KEY, on ? "on" : "off");
+    } catch {
+      // no space left, or not allowed
+    }
+    const { scrollTop } = this.right.text;
+    await Promise.all(
+      this.spread
+        ? [
+            this.fill(this.left, this.page),
+            this.fill(this.right, this.page + 1),
+          ]
+        : [this.fill(this.right, this.page)]
+    ).catch((e: Error) => toast(e.message));
+    this.right.text.scrollTop = scrollTop;
   }
 
   private jump(page: number): void {

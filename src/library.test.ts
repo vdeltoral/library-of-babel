@@ -123,6 +123,25 @@ test("the room before the first is the last one", async () => {
   ]);
 });
 
+test("a full number leads the original to the same room", async () => {
+  const { id, digits } = await library.random();
+  for (const [address, number] of [
+    ["1a", "1a"],
+    [`@${id}`, digits],
+    [`@${id}+77`, walk(digits, 77)],
+    [`@${id}-1024`, walk(digits, -1024)],
+  ])
+    assert.equal(await library.roomNumber(parseRoom(address)), number);
+
+  const shelfmark = { wall: 1, shelf: 5, book: 1 };
+  for (const address of ["0", "-100"]) {
+    const room = parseRoom(address);
+    assert.deepEqual(await library.pages(room, shelfmark, 125, 125), [
+      await reference(await library.roomNumber(room), "1.5.1.125"),
+    ]);
+  }
+});
+
 test("rooms around a random room match, and the address is permanent", async () => {
   const { id, digits, goal } = await library.random();
   const { wall, shelf, book, page } = goal as Goal;

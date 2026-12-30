@@ -12,7 +12,15 @@ import compress from "koa-compress";
 import { constants as zlib } from "zlib";
 import { init as gmp_init } from "gmp-wasm";
 import { createHash } from "crypto";
-import { WALLS, SHELVES, BOOKS, PAGES, CHARS, PAGE_LENGTH } from "./constants";
+import {
+  WALLS,
+  SHELVES,
+  BOOKS,
+  BOOK_LENGTH,
+  PAGES,
+  CHARS,
+  PAGE_LENGTH,
+} from "./constants";
 import { generateContent } from "./babel";
 import {
   Goal,
@@ -41,6 +49,9 @@ type FormidableRequest = Request & {
     };
   };
 };
+
+/** Rooms are numbers in base 32. Nothing else may be stored as one. */
+const ROOM = /^[0-9a-v]+$/;
 
 const checkBounds = (
   wall: number,
@@ -104,6 +115,11 @@ const formatHighlight = ({ page, mark }: Goal) => {
     }
 
     const room = roomOrHash.replace(/^0+(?=.)/, "");
+    if (!ROOM.test(room) || room.length > BOOK_LENGTH)
+      throw Object.assign(new Error("Invalid room"), {
+        status: 400,
+        expose: true,
+      });
     const hash = "@" + createHash("sha256").update(room).digest("hex");
 
     if ((await getKeyValue(hash)) === undefined) {
@@ -121,6 +137,7 @@ const formatHighlight = ({ page, mark }: Goal) => {
 
   app.use(async (ctx, next) => {
     ctx.set("Cache-Control", "public, max-age=300, must-revalidate");
+    ctx.set("X-Content-Type-Options", "nosniff");
     if (etag) ctx.set("ETag", etag);
     await next();
   });
@@ -313,7 +330,7 @@ const formatHighlight = ({ page, mark }: Goal) => {
         nextPage: [nextBookmark.hash, ...nextRest].join("."),
       });
     } catch (e: any) {
-      ctx.status = 500;
+      ctx.status = e.status ?? 500;
       ctx.body = e.message;
     }
   });
@@ -351,9 +368,10 @@ const formatHighlight = ({ page, mark }: Goal) => {
         return;
       }
 
+      ctx.type = "text/plain";
       ctx.body = `${bookmark.room}.${idWall}.${idShelf}.${idBook}.${idPage}`;
     } catch (e: any) {
-      ctx.status = 500;
+      ctx.status = e.status ?? 500;
       ctx.body = e.message;
     }
   });
@@ -402,7 +420,7 @@ const formatHighlight = ({ page, mark }: Goal) => {
         book
       );
     } catch (e: any) {
-      ctx.status = 500;
+      ctx.status = e.status ?? 500;
       ctx.body = e.message;
     }
   });
@@ -466,7 +484,7 @@ const formatHighlight = ({ page, mark }: Goal) => {
       );
       ctx.body = Buffer.concat([buf, roomBuf]);
     } catch (e: any) {
-      ctx.status = 500;
+      ctx.status = e.status ?? 500;
       ctx.body = e.message;
     }
   });
@@ -487,7 +505,7 @@ const formatHighlight = ({ page, mark }: Goal) => {
       }
       ctx.body = [bookmark.hash, ...rest].join(".");
     } catch (e: any) {
-      ctx.status = 500;
+      ctx.status = e.status ?? 500;
       ctx.body = e.message;
     }
   });
@@ -524,7 +542,7 @@ const formatHighlight = ({ page, mark }: Goal) => {
       };
     } catch (e: any) {
       console.error(e);
-      ctx.status = 500;
+      ctx.status = e.status ?? 500;
       ctx.body = e.message;
     }
   });
@@ -538,7 +556,7 @@ const formatHighlight = ({ page, mark }: Goal) => {
       ctx.status = 302;
       ctx.redirect(`/ref/${[`@${hash}`, wall, shelf, book, page].join(".")}`);
     } catch (e: any) {
-      ctx.status = 500;
+      ctx.status = e.status ?? 500;
       ctx.body = e.message;
     }
   });
@@ -573,7 +591,7 @@ const formatHighlight = ({ page, mark }: Goal) => {
       ctx.body = [bookmark.hash, wall, shelf, book, page].join(".");
       ctx.status = 200;
     } catch (e: any) {
-      ctx.status = 500;
+      ctx.status = e.status ?? 500;
       ctx.body = e.message;
     }
   });
