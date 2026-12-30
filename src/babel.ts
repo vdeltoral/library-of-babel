@@ -4,7 +4,6 @@
   A complete Library of Babel in ~300 LOC
 */
 
-import fs from "fs";
 import { GMPFunctions, mpz_ptr } from "gmp-wasm";
 import {
   ALPHA,
@@ -379,30 +378,4 @@ export async function getRandomIdentifier(
   binding.mpz_clears(randomSeqNumber, uniqueBooks);
 
   return identifier;
-}
-
-/*
-  Read from `numbers` file and initialise mpz_t constants.
-*/
-export async function initialiseNumbers(binding: GMPFunctions): Promise<{
-  N: mpz_ptr;
-  C: mpz_ptr;
-  I: mpz_ptr;
-}> {
-  const nums = fs.readFileSync("./numbers", "utf8");
-  const [N_STR, C_STR, I_STR] = nums.split("\n");
-
-  const N = binding.mpz_t();
-  binding.mpz_init(N);
-  binding.mpz_set_string(N, N_STR, ALPHA.length);
-
-  const C = binding.mpz_t();
-  binding.mpz_init(C);
-  binding.mpz_set_string(C, C_STR, ALPHA.length);
-
-  const I = binding.mpz_t();
-  binding.mpz_init(I);
-  binding.mpz_set_string(I, I_STR, ALPHA.length);
-
-  return { N, C, I };
 }

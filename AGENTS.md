@@ -1,6 +1,6 @@
 # Library of Babel
 
-A walkable, isometric Library of Babel for the browser. A fork of [tdjsnelling/babel](https://github.com/tdjsnelling/babel) (GPL-3.0). A Koa server works out the pages. The game in `game/` is a client of its JSON API.
+A walkable, isometric Library of Babel for the browser. A fork of [tdjsnelling/babel](https://github.com/tdjsnelling/babel) (GPL-3.0). The game in `game/` asks for pages in one of two ways: from the JSON API of a Koa server, or from a web worker that runs the same library code (the Pages build).
 
 ## Layout
 
@@ -8,15 +8,17 @@ A walkable, isometric Library of Babel for the browser. A fork of [tdjsnelling/b
 |---|---|
 | `src/babel.ts`, `src/search.ts` | Upstream's page and search maths, with faster reduction |
 | `src/library.ts` | Rooms, addresses, anchors and page ranges for the game |
+| `src/service.ts` | The questions of the game, for the server and the worker. It must run in a browser: no Node modules here, nor in `library.ts`, `babel.ts` or `search.ts` |
 | `src/api.ts` | `/api/room`, `/api/book`, `/api/random`, `/api/search` |
 | `src/index.ts` | The Koa app: the game, the API and upstream's text pages |
 | `src/store.ts` | Key-value store: S3 if `AWS_REGION` and `BUCKET_NAME` are set, else files in `DATA_DIR` |
 | `game/` | The client: three.js, Vite, TypeScript without a framework |
+| `game/src/engine.ts`, `engine.worker.ts` | Who answers: the server, or the worker if `LOCAL_ENGINE` is set |
 | `game/src/layout.ts` | Measurements of a room, in metres. All geometry uses them |
 | `game/src/game.ts` | The rules: modes, camera, travel between rooms and floors |
 | `game/src/cells.ts` | The 3 × 3 rooms that are drawn. The librarian stays near the origin and the rooms move |
 | `game/src/render/` | Materials (`ink.ts`) and geometry |
-| `game/src/ui/` | HTML over the picture: buttons, reader, search, bookmarks |
+| `game/src/ui/` | HTML over the picture: buttons, map, reader, search, bookmarks |
 | `art/` | The source drawings |
 | `tools/pack_art.py` | Packs `art/` into `game/public/art/` and `game/src/art.json`. Never edit those two by hand |
 
@@ -25,6 +27,7 @@ A walkable, isometric Library of Babel for the browser. A fork of [tdjsnelling/b
 ```
 yarn install --frozen-lockfile --ignore-engines
 yarn build                                    # server to dist/src, game to dist/game
+yarn build:pages                              # game without a server, to dist/pages
 yarn test                                     # needs a build first
 yarn lint
 yarn dev:game                                 # game with live reload, needs the server on port 3000
@@ -39,5 +42,9 @@ HOST=127.0.0.1 PORT=3000 DATA_DIR=./data yarn start
 - A room address is a short base-32 number (`a3f`), a count from the end (`0`, `-1`), or an anchor with an offset (`@id+5`). An anchor is a stored recipe of about 100 bytes, because a full room number takes 1.3 MB.
 - Links to a place are `/at/<room>[.<wall>.<shelf>.<book>.<page>]`.
 - `/` serves the game only if `dist/game/index.html` exists when the server starts. Upstream's home page is always at `/text`.
+- Without a store, an anchor is its own recipe: `@~r<seed>` or `@~s<seed><mode><text>`. The server reads those addresses too. Addresses over 1800 characters go after a `#`.
+- About one hallway in five has a fireplace instead of its tall mirror (`hasFire` in `game/src/decor.ts`).
+- A carried book is only a gap on its shelf. Nothing in the library changes.
+- The public site is the Cloudflare Pages project `thelibraryofbabel`, at `thelibraryofbabel.pages.dev`. It has no Git build: run `yarn build:pages`, then `wrangler pages deploy dist/pages --project-name thelibraryofbabel --branch main`.
 - Page contents differ from libraryofbabel.info, which uses another algorithm. Do not copy its code: it has no license.
 - The art is original. Do not add assets, characters or names from other games.

@@ -1,8 +1,9 @@
 /*
-  Addresses in the library, and the server that knows what is written there.
+  Addresses in the library, and the questions about what is written there.
 */
 
 import { PAGES } from "../../src/constants";
+import { request } from "./engine";
 import { ROOMS_PER_FLOOR } from "./layout";
 
 export type Shelfmark = { wall: number; shelf: number; book: number };
@@ -128,9 +129,23 @@ export type Place = { room: string; mark?: Shelfmark; page?: number };
 export const formatPlace = ({ room, mark, page }: Place) =>
   mark ? [room, mark.wall, mark.shelf, mark.book, page ?? 1].join(".") : room;
 
+/** Servers and address bars take only so much; the rest stays in the browser. */
+const LONGEST_PATH = 1800;
+
+export const urlOf = (place: Place): string => {
+  const text = formatPlace(place);
+  return text.length > LONGEST_PATH ? `/#${text}` : `/at/${text}`;
+};
+
+export const placeOf = ({ pathname, hash }: Location): Place | null => {
+  if (pathname.startsWith("/at/"))
+    return parsePlace(decodeURIComponent(pathname.slice(4)));
+  return hash.length > 1 ? parsePlace(hash.slice(1)) : null;
+};
+
 export function parsePlace(text: string): Place | null {
   const match =
-    /^(@[0-9a-v]{12}(?:[+-]\d{1,18})?|-?[0-9a-v]{1,12})(?:\.([1-4])\.([1-5])\.(\d{1,2})(?:\.(\d{1,3}))?)?$/.exec(
+    /^(@(?:[0-9a-v]{12}|~[a-z0-9_]+)(?:[+-]\d{1,18})?|-?[0-9a-v]{1,12})(?:\.([1-4])\.([1-5])\.(\d{1,2})(?:\.(\d{1,3}))?)?$/.exec(
       text
     );
   if (!match) return null;
@@ -140,23 +155,6 @@ export function parsePlace(text: string): Place | null {
   const p = +(page ?? 1);
   if (mark.book < 1 || mark.book > 32 || p < 1 || p > PAGES) return null;
   return { room, mark, page: p };
-}
-
-async function request<T>(path: string, body?: unknown): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(`/api/${path}`, {
-      method: body === undefined ? "GET" : "POST",
-      headers: body === undefined ? {} : { "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-  } catch {
-    throw new Error("No internet connection");
-  }
-  const data = await response.json().catch(() => null);
-  if (!response.ok || !data)
-    throw new Error(data?.error ?? "No response from server");
-  return data as T;
 }
 
 type Described = {
@@ -184,8 +182,8 @@ export async function openRoom(address: string): Promise<Room> {
         ? -parse32(address.slice(1))
         : parse32(address),
     };
-  const anchor = address.slice(0, 13);
-  const offset = BigInt(address.slice(13) || 0);
+  const [, anchor, steps] = /^(@[^+-]+)(.*)$/.exec(address) as string[];
+  const offset = BigInt(steps || 0);
   const known = origins.get(anchor);
   const origin =
     known ??

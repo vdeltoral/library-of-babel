@@ -554,6 +554,7 @@ export class Game {
   visit(column: number, floor: number): void {
     if (this.mode === "shelf") this.leaveShelf();
     if (this.mode !== "walk") return;
+    this.hurry = true;
     if (floor) this.climb(floor > 0 ? 1 : -1);
     else this.walkTo({ x: column * (PITCH - 3.6), z: 0 });
   }
@@ -1652,6 +1653,7 @@ export class Game {
       return;
     }
     if (this.mode !== "walk") return;
+    this.hurry = false;
 
     const { origin, direction } = this.stage.view.ray(x, y);
     for (const c of [0, 1, -1])
@@ -1702,7 +1704,7 @@ export class Game {
 
     this.advance(dt);
     if (this.mode === "walk" || this.mode === "led") this.walk(dt);
-    else if (this.mode === "climb") this.ride(dt, 3);
+    else if (this.mode === "climb") this.ride(dt, this.hurry ? 4.2 : 3);
     else if (this.mode === "fall" || this.mode === "rise") this.fly(dt);
     else librarian.speed = 0;
     this.toss(dt);

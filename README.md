@@ -4,6 +4,8 @@ A game for the browser: walk through the [Library of Babel](https://en.wikipedia
 
 This is a fork of [tdjsnelling/babel](https://github.com/tdjsnelling/babel) by [Tom Snelling](https://tdjs.dev), whose library, search and text pages it runs on. The text pages are still here, at `/text`.
 
+Play it at [thelibraryofbabel.pages.dev](https://thelibraryofbabel.pages.dev).
+
 ### Controls
 
 | | Keyboard and mouse | Touch |
@@ -12,11 +14,15 @@ This is a fork of [tdjsnelling/babel](https://github.com/tdjsnelling/babel) by [
 | Run | Shift | Drag further |
 | Stairs | R and F | Up and Down |
 | Turn the view | Q and E | Arrow buttons |
-| Browse a wall, take a book | Space, or click | Tap |
+| Go to the next room or floor | Click a room of the map | Tap a room of the map |
+| Browse a wall, open a book | Space, or click | Tap |
+| Throw a book down the shaft, burn it in a fireplace | T and B | Throw book and Burn book |
 | Turn a page | ← and → | Swipe |
 | Close | Esc | Close button |
 
-Search finds the room that holds a text and drops you there. The address bar always links to the room, or to the page of the open book.
+Take an open book with you to carry it around. It returns to its shelf when you put it back, throw it or burn it, because the library cannot lose a book.
+
+Search finds the room that holds a text and brings you there, down the shaft or up on a rope. A golden border marks the bookcase and the book. The address bar always links to the room, or to the page of the open book.
 
 ### Run it
 
@@ -31,6 +37,8 @@ $ yarn start
 The game is then at `http://localhost:3000`. Bookmarks and search results are kept in `./data`; set `DATA_DIR` to put them elsewhere, or `AWS_REGION` and `BUCKET_NAME` to use S3. `HOST` and `PORT` set the address. `docker compose up` works too.
 
 To work on the game, run the server and `yarn dev:game` next to it.
+
+`yarn build:pages` builds the game without a server, into `dist/pages`. The browser then does the arithmetic itself, and a link to a search result contains the text of the search.
 
 ### Licences
 

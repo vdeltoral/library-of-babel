@@ -1,5 +1,5 @@
 import { init as gmp_init } from "gmp-wasm";
-import { initialiseNumbers } from "../babel";
+import { initialiseNumbers } from "../numbers";
 
 (async () => {
   const { binding } = await gmp_init();

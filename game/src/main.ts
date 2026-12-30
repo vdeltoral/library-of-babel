@@ -2,19 +2,20 @@ import "@fontsource/im-fell-dw-pica/latin-400.css";
 import "@fontsource/im-fell-dw-pica-sc/latin-400.css";
 import "./style.css";
 import * as THREE from "three";
+import { prepareEngine } from "./engine";
 import { Game } from "./game";
 import {
   addressOf,
-  formatPlace,
   Goal,
   nameOf,
   openRoom,
-  parsePlace,
   Place,
+  placeOf,
   randomNearbyRoom,
   randomRoom,
   Room,
   searchRoom,
+  urlOf,
 } from "./library";
 import { Sound } from "./sound";
 import { Stage } from "./stage";
@@ -49,9 +50,8 @@ async function begin() {
     powerPreference: "high-performance",
   });
 
-  const address = location.pathname.startsWith("/at/")
-    ? parsePlace(decodeURIComponent(location.pathname.slice(4)))
-    : null;
+  prepareEngine();
+  const address = placeOf(location);
   let lost = "";
   const firstRoom = async () => {
     if (!address) return randomNearbyRoom();
@@ -76,11 +76,16 @@ async function begin() {
   let place: Place = { room: addressOf(room) };
   const visit = (next: Place) => {
     place = next;
-    history.replaceState(null, "", `/at/${formatPlace(place)}`);
+    try {
+      history.replaceState(null, "", urlOf(place));
+    } catch {
+      // the text of a whole book does not fit
+      history.replaceState(null, "", "/");
+    }
   };
 
   const share = async () => {
-    const url = `${location.origin}/at/${formatPlace(place)}`;
+    const url = location.origin + urlOf(place);
     if ("share" in navigator && matchMedia("(pointer: coarse)").matches) {
       await navigator.share({ url }).catch(() => undefined);
       return;
@@ -97,8 +102,12 @@ async function begin() {
     {
       share: () => void share(),
       bookmark: () => {
-        addBookmark({ ...place, name: nameOf(game.room) });
-        toast("Bookmark added");
+        try {
+          addBookmark({ ...place, name: nameOf(game.room) });
+          toast("Bookmark added");
+        } catch {
+          toast("Bookmark storage full");
+        }
       },
       turned: (page) => visit({ ...place, page }),
       carry: () => game.carry(),

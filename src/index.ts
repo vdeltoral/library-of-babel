@@ -13,7 +13,7 @@ import { constants as zlib } from "zlib";
 import { init as gmp_init } from "gmp-wasm";
 import { createHash } from "crypto";
 import { WALLS, SHELVES, BOOKS, PAGES, CHARS, PAGE_LENGTH } from "./constants";
-import { initialiseNumbers, generateContent } from "./babel";
+import { generateContent } from "./babel";
 import {
   Goal,
   Library,
@@ -22,6 +22,7 @@ import {
   SEARCH_MODES,
 } from "./library";
 import { apiRouter } from "./api";
+import { initialiseNumbers } from "./numbers";
 import { generatePdf } from "./pdf";
 import { countObjects, getKeyValue, putKeyValue } from "./store";
 

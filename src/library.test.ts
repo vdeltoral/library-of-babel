@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import nodeCrypto from "node:crypto";
 import { before, test } from "node:test";
+import { sha256 } from "@noble/hashes/sha2";
+import { shake256 } from "@noble/hashes/sha3";
 import { init, GMPFunctions } from "gmp-wasm";
-import { generateContent, initialiseNumbers, lookupContent } from "./babel";
+import { generateContent, lookupContent } from "./babel";
 import { BOOK_LENGTH, PAGE_LENGTH } from "./constants";
 import {
   formatRoom,
@@ -12,6 +15,7 @@ import {
   SEARCH_MODES,
   seededRandom,
 } from "./library";
+import { initialiseNumbers } from "./numbers";
 import { getRandomWordsBookContent } from "./search";
 
 type Numbers = Awaited<ReturnType<typeof initialiseNumbers>>;
@@ -60,10 +64,20 @@ test("addresses survive a round trip", () => {
     "@0123456789ab",
     "@0123456789ab+12",
     "@0123456789ab-1024",
+    "@~r0123456789abcdef",
+    "@~s0123456789abcdef2hello_world2+7",
   ])
     assert.equal(formatRoom(parseRoom(address)), address);
 
-  for (const address of ["", "w", "--1", "@short", "@0123456789ab+", "1+1"])
+  for (const address of [
+    "",
+    "w",
+    "--1",
+    "@short",
+    "@0123456789ab+",
+    "1+1",
+    "@~x1",
+  ])
     assert.throws(() => parseRoom(address), { status: 400 });
 });
 
@@ -172,4 +186,36 @@ test("a book of words is exactly as long as a book", () => {
     assert.equal(book.slice(mark.start, mark.start + mark.length), text);
     assert.match(book, /^[a-z ]+$/);
   }
+});
+
+test("hashes are the same as the ones that made the stored rooms", () => {
+  const { createHash } = nodeCrypto;
+  const seed = "0f".repeat(16);
+  const bytes = createHash("sha256").update(seed).digest();
+  const again = sha256(seed);
+  assert.deepEqual([...again], [...bytes]);
+  const long = createHash("shake256", { outputLength: 4096 })
+    .update(seed)
+    .digest();
+  assert.deepEqual([...shake256(seed, { dkLen: 4096 })], [...long]);
+});
+
+test("without a store, an address spells out its room", async () => {
+  const alone = () => new Library(g, numbers, null);
+  const text = "well, is it - or not?\nyes!";
+  const made = [await alone().random()];
+  for (const mode of SEARCH_MODES) made.push(await alone().search(text, mode));
+
+  for (const { id, digits, goal } of made) {
+    const found = await alone().anchor(id);
+    assert.equal(found.digits, digits);
+    assert.deepEqual(found.goal, goal);
+    assert.equal(formatRoom(parseRoom(`@${id}-3`)), `@${id}-3`);
+  }
+
+  const { id, goal } = made[1];
+  const { page, ...mark } = goal as Goal;
+  const [shown] = await alone().pages(parseRoom(`@${id}`), mark, page, page);
+  assert.equal(shown.slice(0, 21), "well, is it - or not?");
+  assert.equal(shown.slice(80, 84), "yes!");
 });

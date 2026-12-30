@@ -8,7 +8,9 @@
   costs one addition.
 */
 
-import { createHash, randomBytes } from "crypto";
+import { sha256 as hash256 } from "@noble/hashes/sha2";
+import { shake256 } from "@noble/hashes/sha3";
+import { bytesToHex, randomBytes } from "@noble/hashes/utils";
 import { GMPFunctions, mpz_ptr } from "gmp-wasm";
 import { digitsToText, reduce, textToDigits } from "./babel";
 import {
@@ -72,6 +74,35 @@ type Anchor = {
   goal?: Goal;
 };
 
+/*
+  An anchor that needs no store: its id spells out the recipe. A seed has 16
+  digits. A search adds its mode and its text, where digits stand for the
+  characters that mean something else in an address.
+*/
+const SPELLED = /^~(?:r([0-9a-v]{16})|s([0-9a-v]{16})([0-3])([a-z_0-5]+))$/;
+const SIGNS = "\n,.!?-";
+
+const spell = (recipe: Recipe): string =>
+  recipe.kind === "random"
+    ? `~r${recipe.seed}`
+    : `~s${recipe.seed}${SEARCH_MODES.indexOf(recipe.mode)}${recipe.text
+        .replace(/ /g, "_")
+        .replace(/[^a-z_]/g, (sign) => `${SIGNS.indexOf(sign)}`)}`;
+
+const unspell = (id: string): Recipe | null => {
+  const match = SPELLED.exec(id);
+  if (!match) return null;
+  const [, random, seed, mode, text] = match;
+  if (random) return { v: 1, kind: "random", seed: random };
+  return {
+    v: 1,
+    kind: "search",
+    seed,
+    mode: SEARCH_MODES[Number(mode)],
+    text: text.replace(/_/g, " ").replace(/\d/g, (digit) => SIGNS[+digit]),
+  };
+};
+
 export interface Store {
   get(key: string): Promise<string | undefined>;
   put(key: string, value: string): Promise<void>;
@@ -83,21 +114,26 @@ export class LibraryError extends Error {
   }
 }
 
-const sha256 = (text: string) =>
-  createHash("sha256").update(text).digest("hex");
+const sha256 = (text: string) => bytesToHex(hash256(text));
+
+const view = (bytes: Uint8Array) =>
+  new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
 const shortId = (hash: string) =>
   BigInt(`0x${hash.slice(0, 15)}`)
     .toString(32)
     .padStart(ID_LENGTH, "0");
 
+const newSeed = () =>
+  [...randomBytes(16)].map((byte) => (byte % 32).toString(32)).join("");
+
 /** sfc32, seeded with a hash so that similar seeds share nothing. */
 export function seededRandom(seed: string): Random {
-  const bytes = createHash("sha256").update(seed).digest();
-  let a = bytes.readUInt32LE(0);
-  let b = bytes.readUInt32LE(4);
-  let c = bytes.readUInt32LE(8);
-  let d = bytes.readUInt32LE(12);
+  const words = view(hash256(seed));
+  let a = words.getUint32(0, true);
+  let b = words.getUint32(4, true);
+  let c = words.getUint32(8, true);
+  let d = words.getUint32(12, true);
 
   return () => {
     const t = (((a + b) | 0) + d) | 0;
@@ -123,8 +159,9 @@ export function normaliseText(text: string): string {
 }
 
 export function parseRoom(address: string): Room {
-  const near = /^@([0-9a-v]{12})([+-][0-9]{1,18})?$/.exec(address);
-  if (near) return { anchor: near[1], offset: BigInt(near[2] ?? 0) };
+  const near = /^@([0-9a-v]{12}|~[a-z0-9_]+)([+-][0-9]{1,18})?$/.exec(address);
+  if (near && (near[1].length === ID_LENGTH || SPELLED.test(near[1])))
+    return { anchor: near[1], offset: BigInt(near[2] ?? 0) };
 
   const counted = /^(-?)([0-9a-v]{1,12})$/.exec(address);
   if (counted) {
@@ -150,7 +187,8 @@ export class Library {
   constructor(
     private readonly g: GMPFunctions,
     private readonly numbers: { N: mpz_ptr; C: mpz_ptr; I: mpz_ptr },
-    private readonly store: Store
+    /** Without a store, every address spells out its recipe. */
+    private readonly store: Store | null
   ) {}
 
   /** Pages `from` to `to` of a book, both included. */
@@ -173,7 +211,7 @@ export class Library {
     return this.create({
       v: 1,
       kind: "random",
-      seed: randomBytes(16).toString("hex"),
+      seed: newSeed(),
     });
   }
 
@@ -181,7 +219,7 @@ export class Library {
     return this.create({
       v: 1,
       kind: "search",
-      seed: randomBytes(16).toString("hex"),
+      seed: newSeed(),
       mode,
       text,
     });
@@ -195,8 +233,14 @@ export class Library {
       return cached;
     }
 
-    const hash = await this.store.get(`~${id}`);
-    const value = hash && (await this.store.get(`@${hash}`));
+    const recipe = unspell(id);
+    if (recipe) {
+      const spelled = this.build(JSON.stringify(recipe));
+      return this.remember({ ...spelled, id });
+    }
+
+    const hash = await this.store?.get(`~${id}`);
+    const value = hash && (await this.store?.get(`@${hash}`));
     if (!hash || !value) throw new LibraryError("Room not found", 404);
 
     const anchor = this.build(value);
@@ -206,12 +250,12 @@ export class Library {
 
   /** Give a room of the text pages, known by its hash, a short address. */
   async adopt(hash: string): Promise<string> {
-    const value = await this.store.get(`@${hash}`);
+    const value = await this.store?.get(`@${hash}`);
     if (!value) throw new LibraryError("Room not found", 404);
     if (/^[0-9a-v]{1,12}$/.test(value)) return value;
 
     const id = shortId(hash);
-    await this.store.put(`~${id}`, hash);
+    await this.store?.put(`~${id}`, hash);
     return `@${id}`;
   }
 
@@ -223,6 +267,7 @@ export class Library {
   private async create(recipe: Recipe): Promise<Anchor> {
     const value = JSON.stringify(recipe);
     const anchor = this.build(value);
+    if (!this.store) return this.remember({ ...anchor, id: spell(recipe) });
     await this.store.put(`@${anchor.hash}`, value);
     await this.store.put(`~${anchor.id}`, anchor.hash);
     return this.remember(anchor);
@@ -253,14 +298,12 @@ export class Library {
   private buildRandom(seed: string): Anchor {
     const { g } = this;
     const bits = BOOK_LENGTH * Math.log2(ALPHA.length);
-    const bytes = createHash("shake256", { outputLength: bits / 8 + 4 })
-      .update(seed)
-      .digest();
+    const bytes = shake256(seed, { dkLen: bits / 8 + 4 });
 
-    const position = this.number(bytes.toString("hex", 0, bits / 8), 16);
+    const position = this.number(bytesToHex(bytes.subarray(0, bits / 8)), 16);
     reduce(g, position, this.numbers.N);
 
-    const page = (bytes.readUInt32LE(bits / 8) % PAGES) + 1;
+    const page = (view(bytes).getUint32(bits / 8, true) % PAGES) + 1;
     const { digits, shelfmark } = this.split(position);
     this.free(position);
 
