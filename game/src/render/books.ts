@@ -29,6 +29,7 @@ const vertex = String.raw`
   flat out float vFace;
   flat out float vTint;
   flat out float vGlow;
+  flat out float vDim;
   flat out vec2 vMiddle;
 
   const vec3 CENTRE[4] = ${vec3s(CASES.map((wall) => wall.centre))};
@@ -44,15 +45,19 @@ const vertex = String.raw`
     vec2 q = vec2(p.x * c - p.y * s, p.x * s + p.y * c);
     float depth = iPlace.w + position.z * iSize.z;
     if (picked) depth += uPicked.y;
+    float lift = picked ? uPicked.z : 0.0;
 
     place(CENTRE[wall] + RIGHT[wall] * (iPlace.x + q.x)
-          + NORMAL[wall] * depth + vec3(0.0, iPlace.y + q.y, 0.0), iSize.w);
+          + NORMAL[wall] * depth + vec3(0.0, iPlace.y + q.y + lift, 0.0), iSize.w);
     if (picked && uPicked.w > 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 
     vFace = aFace.x;
     vTint = iTint;
     vGlow = (picked ? min(uPicked.y * 6.0, 1.0) * 0.35 : 0.0)
           + (abs(id - uSought.x) < 0.5 ? uSought.y : 0.0);
+    // on the open shelf the others step back for the book that was sought
+    bool other = uSought.x >= 0.0 && abs(id - uSought.x) > 0.5;
+    vDim = other ? (picked ? 0.2 : 0.55) : 0.0;
     vec4 rect = aFace.x < 0.5 ? iRect : uPages;
     vUv = mix(rect.xy, rect.zw, aFace.yz);
     vMiddle = (iRect.xy + iRect.zw) * 0.5;
@@ -69,6 +74,7 @@ const fragment = String.raw`
   flat in float vFace;
   flat in float vTint;
   flat in float vGlow;
+  flat in float vDim;
   flat in vec2 vMiddle;
 
   void main() {
@@ -79,7 +85,7 @@ const fragment = String.raw`
     albedo *= 0.80 + 0.30 * vTint;
     vec3 color = ink(albedo, 1.0, 0.0, ragged);
     color += albedo * vec3(0.75, 0.85, 0.55) * vGlow;
-    outColor = finish(color, 1.0);
+    outColor = finish(color * (1.0 - vDim * uOpen), 1.0);
   }
 `;
 

@@ -959,7 +959,7 @@ export class Game {
       books.picked.set(
         slot + bookIndex(wall, shelf, book),
         this.pull * 0.075 + this.pullOut * 0.07,
-        0,
+        this.pull * 0.014,
         this.pullOut >= 1 ? 1 : 0
       );
     } else books.picked.set(-1, 0, 0, 0);
