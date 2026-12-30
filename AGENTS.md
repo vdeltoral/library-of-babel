@@ -45,6 +45,6 @@ HOST=127.0.0.1 PORT=3000 DATA_DIR=./data yarn start
 - Without a store, an anchor is its own recipe: `@~r<seed>` or `@~s<seed><mode><text>`. The server reads those addresses too. Addresses over 1800 characters go after a `#`.
 - About one hallway in five has a fireplace instead of its tall mirror (`hasFire` in `game/src/decor.ts`).
 - A carried book is only a gap on its shelf. Nothing in the library changes.
-- The public site is the Cloudflare Pages project `thelibraryofbabel`, at `thelibraryofbabel.pages.dev`. It has no Git build: run `yarn build:pages`, then `wrangler pages deploy dist/pages --project-name thelibraryofbabel --branch main`.
+- The public site is the Cloudflare Pages project `thelibraryofbabel`, at `thelibraryofbabel.pages.dev`. It has no Git build: run `yarn build:pages`, then from a folder outside this repo `wrangler pages deploy <repo>/dist/pages --project-name thelibraryofbabel --branch main`. Inside the repo, wrangler rewrites `package.json` and adds config files.
 - Page contents differ from libraryofbabel.info, which uses another algorithm. Do not copy its code: it has no license.
 - The art is original. Do not add assets, characters or names from other games.
