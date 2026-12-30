@@ -272,7 +272,6 @@ async function begin() {
   const ask = newGamePanel(restart);
   const others: MenuItem[] = [
     { label: "New game", choose: () => (game.lost.size ? ask() : restart()) },
-    { label: "Search", choose: search },
     { label: "Bookmarks", choose: bookmarks },
     { label: "Settings", choose: settings },
   ];

@@ -152,6 +152,11 @@ button.icon:focus-visible::after {
   visibility: visible;
 }
 
+/* the cross says it, and the tip would cover what is below */
+.panel button.icon::after {
+  content: none;
+}
+
 .compass button.icon::after,
 footer button.icon::after {
   top: auto;
@@ -666,14 +671,28 @@ kbd {
   margin: 0;
 }
 
-#title a {
+#title .credits {
   position: absolute;
-  right: var(--safe-r);
   bottom: var(--safe-b);
-  padding: 3px 12px 5px;
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% - 20px);
+  translate: -50%;
+  padding: 6px 18px 8px;
+  text-align: center;
+  font-size: min(1rem, 3.6vw);
+  line-height: 1.35;
   color: var(--paper);
   background: #15100dcc;
   border-radius: var(--wobble);
+}
+
+.credits p {
+  margin: 0;
+}
+
+.credits a {
+  color: inherit;
 }
 
 /* a tall window: the picture above, the menu below */
@@ -711,11 +730,6 @@ kbd {
   #title nav button::after {
     display: none;
   }
-
-  #title a {
-    right: auto;
-    left: var(--safe-l);
-  }
 }
 
 /* a phone on its side */
@@ -739,6 +753,16 @@ kbd {
 
   #title nav {
     gap: 5px;
+  }
+
+  #title {
+    padding-bottom: calc(var(--safe-b) + 54px);
+  }
+
+  #title .credits {
+    padding: 3px 14px 4px;
+    font-size: 0.8rem;
+    line-height: 1.2;
   }
 
   #title nav button {

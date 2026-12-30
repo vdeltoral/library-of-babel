@@ -6,6 +6,8 @@ Play it at [thelibraryofbabel.pages.dev](https://thelibraryofbabel.pages.dev).
 
 ![The librarian in a hexagonal room of the library](docs/screenshot.webp)
 
+![An open book, with the text of a search marked on the page](docs/book.webp)
+
 ## Run it
 
 You need Node 20.19 or later and Yarn.
