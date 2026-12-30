@@ -38,4 +38,6 @@ Then open `http://localhost:3000`.
 
 Based on [babel](https://github.com/tdjsnelling/babel) by Tom Snelling, which is based on the short story [The Library of Babel](https://en.wikipedia.org/wiki/The_Library_of_Babel) by Jorge Luis Borges.
 
+The music, “The Lamps, Unceasing”, was made with [ACE Music](https://acemusic.ai).
+
 The code is [GPL-3.0](LICENSE). The typeface is [IM Fell DW Pica](https://iginomarini.com/fell/) by Igino Marini, under the [SIL Open Font License](https://openfontlicense.org).

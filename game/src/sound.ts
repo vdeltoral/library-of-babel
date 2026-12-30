@@ -1,6 +1,10 @@
-/* All sound is made here from noise and oscillators; there are no recordings. */
+/* All sound is made here from noise and oscillators, except the music. */
 
 const KEY = "babel.volume";
+const MUSIC_KEY = "babel.music";
+
+/** A loop with half a second to spare on both sides (`tools/pack_music.sh`). */
+const MUSIC = { url: "/music/lamps.mp3", from: 0.25, seconds: 111, gain: 0.9 };
 
 type Puff = {
   type?: BiquadFilterType;
@@ -16,7 +20,11 @@ type Puff = {
 export class Sound {
   /** 0 to 1 */
   volume = Number(localStorage.getItem(KEY) ?? 1);
+  /** 0 to 1, under `volume`. */
+  music = Number(localStorage.getItem(MUSIC_KEY) ?? 0.5);
   private context: BaseAudioContext | null = null;
+  private musicGain!: GainNode;
+  private musicAsked = false;
   private master!: GainNode;
   private hall!: AudioNode;
   /** An echo from far away in the library. */
@@ -32,6 +40,7 @@ export class Sound {
     if (this.context) return;
     const context = new AudioContext();
     this.build(context);
+    void this.play();
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) void context.suspend();
       else void context.resume();
@@ -59,6 +68,9 @@ export class Sound {
     const limiter = context.createDynamicsCompressor();
     limiter.threshold.value = -10;
     this.master.connect(limiter).connect(context.destination);
+    this.musicGain = context.createGain();
+    this.musicGain.gain.value = this.music * MUSIC.gain;
+    this.musicGain.connect(this.master);
 
     const length = context.sampleRate * 3;
     this.noise = context.createBuffer(1, length, context.sampleRate);
@@ -124,6 +136,40 @@ export class Sound {
     this.volume = volume;
     localStorage.setItem(KEY, `${volume}`);
     if (this.context) this.master.gain.setTargetAtTime(volume, this.now, 0.05);
+  }
+
+  setMusic(music: number): void {
+    this.music = music;
+    localStorage.setItem(MUSIC_KEY, `${music}`);
+    if (!this.context) return;
+    this.musicGain.gain.setTargetAtTime(music * MUSIC.gain, this.now, 0.05);
+    void this.play();
+  }
+
+  /** Load the music once somebody can hear it, and repeat it for ever. */
+  async play(): Promise<void> {
+    const { context } = this;
+    if (!context || this.musicAsked || !this.music) return;
+    this.musicAsked = true;
+    try {
+      const file = await fetch(MUSIC.url);
+      if (!file.ok) throw new Error(`${file.status}`);
+      // it has nothing above 7 kHz, and half the rate takes half the memory
+      const decoder = new OfflineAudioContext(2, 1, 24000);
+      const source = context.createBufferSource();
+      source.buffer = await decoder.decodeAudioData(await file.arrayBuffer());
+      source.loop = true;
+      source.loopStart = MUSIC.from;
+      source.loopEnd = MUSIC.from + MUSIC.seconds;
+      const fade = context.createGain();
+      fade.gain.setValueAtTime(0, this.now);
+      fade.gain.linearRampToValueAtTime(1, this.now + 5);
+      source.connect(fade).connect(this.musicGain);
+      source.start(0, MUSIC.from);
+    } catch {
+      // the next change of the volume asks again
+      this.musicAsked = false;
+    }
   }
 
   private loop(context: BaseAudioContext, rate: number): AudioNode {

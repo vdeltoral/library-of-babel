@@ -20,7 +20,7 @@ A walkable, isometric Library of Babel for the browser. A fork of [tdjsnelling/b
 | `game/src/render/` | Materials (`ink.ts`) and geometry |
 | `game/src/ui/` | HTML over the picture: main menu, buttons, map, reader, search, bookmarks |
 | `game/src/save.ts` | The current game in `localStorage`: the place, and the books that were thrown or burned |
-| `game/src/sound.ts` | All sound, made with Web Audio. There are no recordings |
+| `game/src/sound.ts` | All sound. Effects are made with Web Audio, the music is a file |
 | `art/` | The source drawings |
 | `tools/pack_art.py` | Packs `art/` into `game/public/art/` and `game/src/art.json`. Never edit those two by hand |
 
@@ -55,6 +55,6 @@ HOST=127.0.0.1 PORT=3000 DATA_DIR=./data yarn start
 - A thrown or burned book leaves a gap on its shelf until "New game". This is only in the player's save: links and the text pages still show the book.
 - The public site is the Cloudflare Pages project `thelibraryofbabel`, at `thelibraryofbabel.pages.dev`. It has no Git build: run `yarn build:pages`, then from a folder outside this repo `wrangler pages deploy <repo>/dist/pages --project-name thelibraryofbabel --branch main`. Inside the repo, wrangler rewrites `package.json` and adds config files. Do not add a long cache time for `/assets/*`: Pages answers a missing file with `index.html` and status 200, and during a deploy a browser would keep that answer.
 - Page contents differ from libraryofbabel.info, which uses another algorithm. Do not copy its code: it has no license.
-- The sound is synthesized because the repo is public and GPL: do not add recordings without a license that permits it.
+- The sound effects are synthesized because the repo is public and GPL: do not add recordings without a license that permits it. The music was made for this game with ACE Music v1 Flash, whose license claims no rights in its output. `tools/pack_music.sh <loop.flac>` packs it, and `MUSIC` in `game/src/sound.ts` holds its length.
 - `docs/` holds the pictures in the README.
 - The art is original. Do not add assets, characters or names from other games.

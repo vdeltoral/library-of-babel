@@ -1038,8 +1038,8 @@ textarea:focus-visible,
 
 .row input[type="range"] {
   appearance: none;
-  flex: 1;
-  max-width: 280px;
+  flex: none;
+  width: min(280px, 50%);
   height: 14px;
   margin: 0;
   border: 2.5px solid var(--ink);

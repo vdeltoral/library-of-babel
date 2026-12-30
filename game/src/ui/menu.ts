@@ -127,22 +127,29 @@ const head = (title: string, dialog: () => HTMLDialogElement) =>
     iconButton("close", "Close", () => dialog().close(), "Esc")
   );
 
-export function settingsPanel(sound: Sound): () => void {
-  const volume = h("input", {
+/** A line with a slider, from 0 to 1. */
+function level(name: string, value: number, change: (to: number) => void) {
+  const slider = h("input", {
     type: "range",
     min: "0",
     max: "100",
     step: "5",
-    value: `${Math.round(sound.volume * 100)}`,
+    value: `${Math.round(value * 100)}`,
   });
-  const fill = () => volume.style.setProperty("--at", `${volume.value}%`);
-  volume.addEventListener("input", () => {
-    sound.setVolume(Number(volume.value) / 100);
+  const fill = () => slider.style.setProperty("--at", `${slider.value}%`);
+  slider.addEventListener("input", () => {
+    change(Number(slider.value) / 100);
     fill();
   });
-  volume.addEventListener("change", () => sound.choose());
   fill();
-  const rows: Node[] = [h("label", { class: "row" }, "Volume", volume)];
+  return { slider, row: h("label", { class: "row" }, name, slider) };
+}
+
+export function settingsPanel(sound: Sound): () => void {
+  const volume = level("Volume", sound.volume, (to) => sound.setVolume(to));
+  volume.slider.addEventListener("change", () => sound.choose());
+  const music = level("Music volume", sound.music, (to) => sound.setMusic(to));
+  const rows: Node[] = [volume.row, music.row];
 
   const root = document.documentElement;
   const full = h("input", { type: "checkbox" });
