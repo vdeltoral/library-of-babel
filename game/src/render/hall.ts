@@ -85,27 +85,83 @@ const wallFragment = String.raw`
   uniform sampler2D tWalls;
   in vec2 vUv;
 
+  float toStick(vec2 p, vec2 a, vec2 b) {
+    vec2 ab = b - a;
+    return distance(p, a + ab * clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0));
+  }
+
+  /** Metres to the three logs and their ashes, less than 0 on them. */
+  float toLogs(vec2 p) {
+    return min(
+      min(toStick(p, vec2(-0.22, 0.312), vec2(0.176, 0.37)) - 0.056,
+          toStick(p, vec2(-0.334, 0.235), vec2(-0.026, 0.196)) - 0.05),
+      min(toStick(p, vec2(0.069, 0.207), vec2(0.312, 0.271)) - 0.053,
+          toStick(p, vec2(-0.13, 0.14), vec2(0.15, 0.14)) - 0.03));
+  }
+
+  bool inMouth(vec2 p) {
+    return length((p - vec2(0.0, 0.1)) / vec2(0.56, 0.72)) < 1.0;
+  }
+
   void main() {
     vec4 drawn = texture(tWalls, vUv);
     if (drawn.a < 0.04) discard;
     float ragged = trimEdges();
-    outColor = finish(ink(drawn.rgb / drawn.a, 1.0, 0.0, ragged), cutout(drawn.a));
+    vec3 albedo = drawn.rgb / drawn.a;
+    vec2 at = vec2(${STAIR_X.toFixed(3)} - vLocal.x, vLocal.y);
+    float logs = vCell.z >= 1.0 ? toLogs(at) : 1.0;
+    // their cracks glow
+    float own = logs < 0.0
+      ? smoothstep(0.25, 0.5, albedo.r - albedo.b)
+        * (1.0 + 0.35 * sin(uTime * 2.3 + vLocal.x * 21.0))
+      : 0.0;
+    outColor = finish(ink(albedo, 1.0, own * vCell.w, ragged), cutout(drawn.a));
 #ifdef GHOST
-    // nothing between the viewer and the flames
-    vec2 mouth = (vLocal.xy - vec2(${STAIR_X.toFixed(
-      3
-    )}, 0.1)) / vec2(0.56, 0.72);
-    if (vCell.z >= 1.0 && dot(mouth, mouth) < 1.0) discard;
-    outColor.a *= vCell.z >= 1.0 && abs(vLocal.x - ${STAIR_X.toFixed(
-      3
-    )}) < 0.98 ? 1.1 : 0.4;
+    bool front = vCell.z >= 1.0 && vLocal.z > 0.0;
+    if (front && inMouth(at)) {
+      // nothing between the viewer and the flames, except the logs
+      if (logs > 0.0) discard;
+      outColor.a = min(1.0, outColor.a * 2.2);
+    } else outColor.a *= front && abs(at.x) < 0.98 ? 1.1 : 0.4;
 #endif
   }
 `;
 
-const FLAME_Y = 0.2;
+/** The flames stand on the logs of the drawing and stay under its arch. */
+const FLAME_Y = 0.17;
+const FLAME_HEIGHT = 0.5;
 const [, , flameWide, flameTall] = art.props.rects.flame0;
-const FLAME_WIDTH = (art.props.heights.flame0 * flameWide) / flameTall;
+const FLAME_WIDTH = (FLAME_HEIGHT * flameWide) / flameTall;
+const MOUTH_WIDTH = 1.14;
+const MOUTH_Y = 0.08;
+const MOUTH_HEIGHT = 0.62;
+
+/**
+ * A few drawings of a fire in no fixed order, and tongues that sway and stretch
+ * all the time. `at` is metres from the middle and above the floor.
+ */
+const fireGlsl = String.raw`
+  uniform sampler2D tProps;
+  uniform vec4 uFlame[4];
+
+  vec4 fireAt(vec2 at, float tall) {
+    float time = uTime + vCell.z * 17.0;
+    vec2 f = vec2(at.x / (${FLAME_WIDTH.toFixed(
+      3
+    )} * mix(1.0, tall, 0.45)) + 0.5,
+                  (at.y - ${FLAME_Y}) / (${FLAME_HEIGHT} * tall));
+    float high = clamp(f.y, 0.0, 1.0);
+    // gusts that climb through the fire
+    float gust = textureLod(uNoise, vec2(at.x * 0.22 + 0.3, at.y * 0.55 - time * 0.62), 0.0).b - 0.5;
+    f.x += high * (0.55 * gust + 0.055 * sin(time * 6.1 - high * 5.0));
+    float reach = textureLod(uNoise, vec2(at.x * 0.45 + time * 0.05, time * 0.41), 0.0).b;
+    f.y /= 0.74 + 0.52 * reach;
+    if (any(lessThan(f, vec2(0.0))) || any(greaterThan(f, vec2(1.0)))) return vec4(0.0);
+    float beat = floor(time * 8.0);
+    vec4 now = uFlame[int(4.0 * fract(sin(beat * 12.9898) * 437.585))];
+    return textureLod(tProps, mix(now.xy, now.zw, f), 0.0);
+  }
+`;
 
 const glassVertex = String.raw`
   in vec3 aLook;
@@ -121,12 +177,12 @@ const glassVertex = String.raw`
   }
 `;
 
-const glassFragment = String.raw`
+const glassFragment =
+  fireGlsl +
+  String.raw`
   uniform sampler2D tWalls;
   uniform sampler2D tFloor;
   uniform sampler2D tBoards;
-  uniform sampler2D tProps;
-  uniform vec4 uFlame[4];
   uniform vec4 uHall;
   uniform vec4 uTall;
   uniform vec4 uHearth;
@@ -134,9 +190,6 @@ const glassFragment = String.raw`
 
   const float X0 = ${X0.toFixed(3)};
   const float X1 = ${X1.toFixed(3)};
-  const vec2 FLAME = vec2(${FLAME_WIDTH.toFixed(3)}, ${
-  art.props.heights.flame0
-});
   const float WIDE = ${(2 * HALL_HALF).toFixed(3)};
 
   vec3 planks(vec3 p) {
@@ -169,15 +222,10 @@ const glassFragment = String.raw`
       vec3 behind = textureLod(tBoards, at.xy * vec2(0.52, 1.39), 1.0).rgb * 0.35;
       albedo = mix(behind, drawn.rgb / max(drawn.a, 0.01), step(0.5, drawn.a));
       if (vSouth < 0.5 && vCell.z >= 1.0) {
-        vec2 f = vec2((${STAIR_X.toFixed(3)} - at.x) / FLAME.x + 0.5,
-                      (at.y - ${FLAME_Y}) / FLAME.y);
-        if (all(greaterThan(f, vec2(0.0))) && all(lessThan(f, vec2(1.0)))) {
-          vec4 now = uFlame[int(mod(uTime * 9.0 + vCell.z * 17.0, 4.0))];
-          vec4 flame = textureLod(tProps, mix(now.xy, now.zw, f), 1.0);
-          if (flame.a > 0.5) {
-            albedo = flame.rgb / flame.a;
-            own = 1.1 * vCell.w;
-          }
+        vec4 flame = fireAt(vec2(${STAIR_X.toFixed(3)} - at.x, at.y), 1.0);
+        if (flame.a > 0.5) {
+          albedo = flame.rgb / flame.a;
+          own = 1.1 * vCell.w;
         }
       }
     } else {
@@ -212,43 +260,6 @@ const flameRects = [0, 1, 2, 3].map(
     )
 );
 
-const embers = art.props.rects.embers;
-const EMBER_HEIGHT = art.props.heights.embers;
-const EMBER_WIDTH = (EMBER_HEIGHT * embers[2]) / embers[3];
-
-/** Two logs on a stone slab, which the flames stand on. */
-const logVertex = String.raw`
-  uniform vec4 uLogs;
-  out vec2 vUv;
-
-  void main() {
-    vec2 p = position.xy * vec2(${EMBER_WIDTH.toFixed(3)}, ${EMBER_HEIGHT});
-    place(vec3(${STAIR_X.toFixed(3)} - p.x, 0.04 + p.y, ${(
-  HALL_HALF - 0.05
-).toFixed(3)}), -1.0);
-    if (iCell.z < 1.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-    vUv = mix(uLogs.xy, uLogs.zw, position.xy + vec2(0.5, 0.0));
-    vShade = 1.0;
-    vStroke = p;
-  }
-`;
-
-const logFragment = String.raw`
-  uniform sampler2D tProps;
-  in vec2 vUv;
-
-  void main() {
-    vec4 drawn = texture(tProps, vUv);
-    if (drawn.a < 0.04) discard;
-    float ragged = trimEdges();
-    vec3 albedo = drawn.rgb / drawn.a;
-    // the red in it glows on its own
-    float hot = smoothstep(0.25, 0.6, albedo.r - albedo.b)
-              * (0.85 + 0.25 * sin(uTime * 2.3 + vUv.x * 60.0));
-    outColor = finish(ink(albedo, 1.0, hot * vCell.w, ragged), cutout(drawn.a));
-  }
-`;
-
 const flamePlace = String.raw`
   uniform float uBlaze;
   const vec4 AWAY = vec4(2.0, 2.0, 2.0, 1.0);
@@ -259,34 +270,48 @@ const flamePlace = String.raw`
 const flameVertex =
   flamePlace +
   String.raw`
-  uniform vec4 uFlame[4];
-  out vec2 vUv;
+  out vec2 vAt;
+  flat out float vTall;
 
   void main() {
-    int frame = int(mod(uTime * 9.0 + iCell.z * 17.0, 4.0));
-    float tall = blazeHere();
-    vec2 p = position.xy * vec2(${FLAME_WIDTH.toFixed(
-      3
-    )} * mix(1.0, tall, 0.4), ${art.props.heights.flame0} * tall);
-    place(vec3(${STAIR_X.toFixed(3)} - p.x, ${FLAME_Y} + p.y, ${(
-    HALL_HALF - 0.03
+    vAt = vec2(position.x * ${MOUTH_WIDTH}, ${MOUTH_Y} + position.y * ${MOUTH_HEIGHT});
+    vTall = blazeHere();
+    place(vec3(${STAIR_X.toFixed(3)} - vAt.x, vAt.y, ${(
+    HALL_HALF - 0.012
   ).toFixed(3)}), -1.0);
     if (iCell.z < 1.0) gl_Position = AWAY;
-    vUv = mix(uFlame[frame].xy, uFlame[frame].zw, position.xy + vec2(0.5, 0.0));
     vShade = 1.0;
-    vStroke = p;
+    vStroke = vAt;
   }
 `;
 
-const flameFragment = String.raw`
-  uniform sampler2D tProps;
-  in vec2 vUv;
+const flameFragment =
+  fireGlsl +
+  String.raw`
+  in vec2 vAt;
+  flat in float vTall;
 
   void main() {
-    vec4 drawn = texture(tProps, vUv);
-    if (drawn.a < 0.04) discard;
+    // nothing leaves the opening of the fireplace
+    vec2 arch = vec2(vAt.x / 0.55, max(vAt.y - 0.34, 0.0) / 0.335);
+    float inside = 1.0 - length(arch);
+    vec4 drawn = fireAt(vAt, vTall);
+    float alpha = cutout(drawn.a);
+    vec3 albedo = drawn.rgb / max(drawn.a, 0.01);
     float ragged = trimEdges();
-    outColor = finish(ink(drawn.rgb / drawn.a, 1.0, 1.1 * vCell.w, ragged), cutout(drawn.a));
+    // sparks that rise and go out
+    for (float i = 0.0; i < 7.0; i++) {
+      float turn = uTime * (0.55 + 0.13 * sin(i * 2.3)) + i * 0.377 + vCell.z;
+      float age = fract(turn);
+      float side = fract(sin(i * 12.99 + floor(turn) * 78.23) * 43758.5) - 0.5;
+      vec2 spark = vec2(side * 0.42 + 0.05 * sin(age * 9.0 + i) * age, 0.3 + age * 0.38);
+      float size = 0.0085 * (1.0 - age * 0.7);
+      float lit = smoothstep(size, size * 0.5, distance(vAt, spark));
+      albedo = mix(albedo, vec3(1.0, 0.66, 0.24), lit);
+      alpha = max(alpha, lit);
+    }
+    if (alpha < 0.04 || inside < 0.0) discard;
+    outColor = finish(ink(albedo, 1.0, 1.1 * vCell.w, ragged), alpha);
   }
 `;
 
@@ -321,16 +346,6 @@ const glowFragment = String.raw`
     float grain = 0.75 + 0.5 * texture(uNoise, gl_FragCoord.xy / 256.0).r;
     float glow = pow(1.0 - d, 2.2) * light * vCell.w * grain * (1.0 - outside());
     vec3 color = vec3(0.72, 0.33, 0.10) * glow * 0.8;
-    // sparks that rise and go out
-    for (float i = 0.0; i < 9.0; i++) {
-      float age = fract(uTime * (0.32 + 0.05 * sin(i * 2.3)) + i * 0.377 + vCell.z);
-      float round_ = floor(uTime * (0.32 + 0.05 * sin(i * 2.3)) + i * 0.377 + vCell.z);
-      float at = fract(sin(i * 12.99 + round_ * 78.23) * 43758.5) - 0.5;
-      vec2 spark = vec2(at * 0.34 + 0.07 * sin(age * 9.0 + i) * age, -0.12 + age * 0.95);
-      float size = 0.011 * (1.0 - age * 0.6);
-      color += vec3(1.0, 0.56, 0.18) * smoothstep(size, size * 0.3, distance(vUv, spark))
-             * (1.0 - age) * vCell.w * (1.0 - outside());
-    }
     outColor = vec4(color, 1.0);
   }
 `;
@@ -382,21 +397,6 @@ export function hallMeshes(
           tProps: { value: t.props },
           uFlame: { value: flameRects },
         },
-      })
-    ),
-    mesh(
-      flame,
-      inkMaterial({
-        vertex: logVertex,
-        fragment: logFragment,
-        uniforms: {
-          tProps: { value: t.props },
-          uLogs: {
-            value: new THREE.Vector4(...uvOf(embers, art.props.size)),
-          },
-        },
-        cutout: true,
-        side: THREE.DoubleSide,
       })
     ),
     mesh(

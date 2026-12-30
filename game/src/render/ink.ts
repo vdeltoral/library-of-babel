@@ -154,7 +154,7 @@ export const fragmentCommon = glsl`
   HALL_HALF
 )} - mix(1.4, 0.7, hearth));
     float flame = mix(0.80, 1.22, hearth) + 0.05 * sin(uTime * 13.0 + vCell.z * 40.0) + 0.04 * sin(uTime * 7.1)
-                + hearth * 0.3 * (texture(uNoise, vec2(floor(uTime * 9.0 + vCell.z * 17.0) * 0.137, 0.31)).r - 0.5);
+                + hearth * 0.3 * (texture(uNoise, vec2(uTime * 0.16 + vCell.z * 17.0, 0.31)).r - 0.5);
     return falloff(a, 6.4) * vLamps.x + falloff(b, 6.4) * vLamps.y +
            falloff(c, 6.4) * vLamps.z +
            max(falloff(candle, 5.4), falloff(candle - vec3(${float(
@@ -261,6 +261,14 @@ export const fragmentCommon = glsl`
     vec2 seen = vec2(off.x * uToward.z - off.z * uToward.x,
                      off.y - 0.95 * uStretch - dot(off, uToward) / uSlope);
     alpha *= mix(0.3, 1.0, smoothstep(0.45, 1.25, length(seen * vec2(1.0, 0.55))));
+    // and in front of a fire
+    vec2 back = uToward.xz * uSlope;
+    float far = (${float(HALL_HALF)} - vLocal.z) / back.y;
+    vec2 fire = vec2(vLocal.x + back.x * far - ${float(
+      STAIR_X
+    )}, vLocal.y + far - 0.3);
+    if (vCell.z >= 1.0 && far < -0.1)
+      alpha *= mix(0.12, 1.0, smoothstep(0.35, 0.75, length(fire)));
 #endif
     return vec4(color, alpha);
   }

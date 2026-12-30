@@ -671,6 +671,99 @@ export class Sound {
     }
   }
 
+  /** One beat of large wings. */
+  flap(near = 1, at = this.now): void {
+    this.puff(at, {
+      type: "lowpass",
+      from: 900,
+      to: 260,
+      gain: 0.3 * near,
+      attack: 0.03,
+      decay: 0.09,
+      wet: 0.5,
+    });
+    // the feathers
+    this.puff(at + 0.02, {
+      from: 2600,
+      to: 1500,
+      gain: 0.05 * near,
+      attack: 0.02,
+      decay: 0.05,
+      wet: 0.4,
+    });
+  }
+
+  /** A raven: two hoarse calls from deep in the throat. */
+  crow(at = this.now): void {
+    this.croak(at, 0.34, 1);
+    this.croak(at + 0.52, 0.42, 0.92);
+  }
+
+  private croak(at: number, seconds: number, pitch: number): void {
+    const { context } = this;
+    if (!context) return;
+    const rate = context.sampleRate;
+    const length = Math.ceil((seconds + 0.05) * rate);
+    const throat = context.createBuffer(1, length, rate);
+    const d = throat.getChannelData(0);
+    // every push of air is a little early or late, and some are weak
+    for (let t = 0; t < seconds; ) {
+      const k = t / seconds;
+      const tone =
+        pitch * (225 + 95 * Math.sin(Math.PI * Math.min(1, k * 1.3)));
+      const force = Math.min(1, k / 0.07) * Math.min(1, (1 - k) / 0.3);
+      const push = force * (0.45 + 0.55 * Math.random());
+      const start = Math.floor(t * rate);
+      for (let i = 0; i < 90 && start + i < length; i++)
+        d[start + i] +=
+          push * Math.exp(-i / 16) * (0.55 + 0.9 * (Math.random() - 0.5));
+      t += (0.86 + 0.28 * Math.random()) / tone;
+    }
+    const source = context.createBufferSource();
+    source.buffer = throat;
+    const sum = context.createGain();
+    sum.gain.value = 0.62;
+    for (const [formant, level, q] of [
+      [720, 0.7, 3],
+      [1280, 1, 5],
+      [1950, 0.8, 6],
+      [3100, 0.35, 5],
+    ]) {
+      const mouth = this.filter("bandpass", formant * pitch, q);
+      mouth.frequency.setValueAtTime(formant * pitch * 0.82, at);
+      mouth.frequency.linearRampToValueAtTime(
+        formant * pitch * 1.06,
+        at + seconds * 0.35
+      );
+      mouth.frequency.linearRampToValueAtTime(
+        formant * pitch * 0.84,
+        at + seconds
+      );
+      const part = context.createGain();
+      part.gain.value = level * Math.sqrt(q);
+      source.connect(mouth).connect(part).connect(sum);
+    }
+    this.out(sum, 0.5);
+    const send = context.createGain();
+    send.gain.value = 0.25;
+    sum.connect(send).connect(this.deep);
+    source.start(at);
+  }
+
+  /** Moths take off. */
+  whirr(at = this.now): void {
+    for (let t = 0; t < 0.9; t += 0.04 + Math.random() * 0.035)
+      this.puff(at + t, {
+        from: 900 + 900 * Math.random(),
+        to: 600,
+        q: 0.6,
+        gain: (0.02 + 0.035 * Math.random()) * (1 - t),
+        attack: 0.009,
+        decay: 0.03,
+        wet: 0.3,
+      });
+  }
+
   /** Iron on iron, high above. */
   clank(at = this.now): void {
     for (const [ratio, gain] of [

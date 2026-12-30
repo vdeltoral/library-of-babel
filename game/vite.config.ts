@@ -65,7 +65,7 @@ function standalone(): Plugin {
     transformIndexHtml: (html) =>
       html.replace(
         '<a href="/text">Text version</a>',
-        `<a href="${SOURCE}">Source code</a>`
+        `<a href="${SOURCE}" target="_blank" rel="noopener">Source code</a>`
       ),
   };
 }

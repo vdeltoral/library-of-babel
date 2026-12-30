@@ -56,6 +56,8 @@ const vertex =
   String.raw`
   uniform vec4 uMoth[4];
   uniform vec2 uMothSize[4];
+  // how far the moths of both lamps have fled, and which way
+  uniform vec4 uScare[${SLOTS}];
 
   void main() {
     vec2 p = position.xy * iSize.xy;
@@ -77,10 +79,17 @@ const vertex =
             + vec3(0.0, p.y, 0.0);
     } else {
       float t = uTime + iKind.y * 60.0;
+      vec4 scare = uScare[gl_InstanceID / ${MAX_ITEMS}];
+      bool first = iKind.x < 1.5;
+      float gone = first ? scare.x : scare.y;
+      float way = (first ? scare.z : scare.w) + (iKind.y - 0.5) * 1.8;
       int frame = int(mod(t * 16.0, 4.0));
       rect = uMoth[frame];
       p = position.xy * uMothSize[frame] * iKind.z;
-      local = mothAt(t) + uRight * p.x + vec3(0.0, p.y * uStretch, 0.0);
+      p *= smoothstep(1.0, 0.7, gone);
+      local = mothAt(t) + uRight * p.x + vec3(0.0, p.y * uStretch, 0.0)
+            + vec3(cos(way), 0.0, sin(way)) * gone * (0.6 + 1.9 * gone)
+            + vec3(0.0, gone * 2.3 + 0.22 * sin(gone * 17.0) * gone, 0.0);
     }
     place(local, iSize.w);
     if (iKind.w < 0.5) gl_Position = AWAY;
@@ -206,7 +215,7 @@ export class Cards implements Filled {
     (item: Item, i: number) => number[]
   ][];
 
-  constructor(cells: Cells, props: THREE.Texture) {
+  constructor(cells: Cells, props: THREE.Texture, scare: Float32Array) {
     const geometry = unitQuad();
     const add = (
       name: string,
@@ -248,6 +257,7 @@ export class Cards implements Filled {
     const metre = art.props.heights.moth0 / moth0[3];
     const uniforms = {
       tProps: { value: props },
+      uScare: { value: scare },
       uMoth: { value: MOTHS.map((m) => new THREE.Vector4(...RECTS[m])) },
       uMothSize: {
         value: MOTHS.map(

@@ -33,6 +33,7 @@ import {
   seedOf,
   Shelfmark,
 } from "./library";
+import { Raven } from "./raven";
 import { blaze } from "./render/hall";
 import { shared } from "./render/ink";
 import { SPINE_DEPTH } from "./render/books";
@@ -196,6 +197,7 @@ export class Game {
   private hook: (Vec2 & { y: number }) | null = null;
   private burning: { x: number; size: number } | null = null;
   private landed: () => void = () => undefined;
+  private readonly raven: Raven;
 
   private wall = 0;
   private open = 0;
@@ -220,6 +222,7 @@ export class Game {
     room: Room
   ) {
     this.base = { room, column: 0, floor: 0 };
+    this.raven = new Raven(sound);
     stage.books.missing = ({ column, floor }) =>
       this.missingFrom(addressOf(this.roomOf(column, floor)));
     this.stage.cells.reset((c, f) => seedOf(this.roomOf(c, f)));
@@ -1532,7 +1535,7 @@ export class Game {
     await this.tween(0.42, (t) => {
       flight.x = lerp(x0, x, t);
       flight.y = lerp(y0, 0.4, t) + 1.6 * t * (1 - t);
-      flight.z = lerp(z0, HALL_HALF - 0.14, t);
+      flight.z = lerp(z0, HALL_HALF - 0.05, t);
     });
     this.flights = this.flights.filter((other) => other !== flight);
   }
@@ -1588,8 +1591,8 @@ export class Game {
     if (burning)
       librarian.sprites.push({
         part: "burning",
-        at: { x: burning.x, y: 0.24, z: HALL_HALF - 0.16 },
-        height: 0.4 * burning.size,
+        at: { x: burning.x, y: 0.2, z: HALL_HALF - 0.03 },
+        height: 0.3 * burning.size,
         pin: [0.5, 0],
       });
     // out of sight, the hook stays that far above
@@ -1859,6 +1862,16 @@ export class Game {
     else if (this.mode === "fall" || this.mode === "rise") this.fly(dt);
     else librarian.speed = 0;
     this.toss(dt);
+    this.raven.update(
+      dt,
+      {
+        at: librarian.at,
+        column: this.column,
+        floor: this.floor,
+        quiet: this.mode === "walk" || this.mode === "shelf",
+      },
+      librarian.sprites
+    );
   }
 
   /** The crackle of the nearest fire, on its side of the picture. */
@@ -1883,7 +1896,8 @@ export class Game {
   update(seconds: number): void {
     const dt = Math.min(seconds, 0.05);
     this.time += dt;
-    const { librarian, reflection, cells, view } = this.stage;
+    shared.uTime.value = this.time * (this.calm.matches ? 0.35 : 1);
+    const { librarian, reflection, cells, view, moths } = this.stage;
     const { at } = librarian;
 
     for (let i = 0; i < this.haste; i++) this.step(dt);
@@ -1928,6 +1942,9 @@ export class Game {
         ]
       );
     this.hearFire();
+    moths.update(dt, at, this.column, this.floor, cells, () =>
+      this.sound.whirr()
+    );
     librarian.update(dt);
     reflection.reflect(
       librarian,

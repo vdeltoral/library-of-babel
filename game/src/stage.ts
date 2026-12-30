@@ -3,6 +3,7 @@
 import * as THREE from "three";
 import { View } from "./camera";
 import { Cells } from "./cells";
+import { Moths } from "./moths";
 import { Books } from "./render/books";
 import { Cards } from "./render/cards";
 import { Gold } from "./render/gold";
@@ -20,6 +21,7 @@ const IRIS_EDGE = 2.6;
 export class Stage {
   readonly view = new View();
   readonly cells = new Cells();
+  readonly moths = new Moths();
   readonly books: Books;
   readonly librarian: Librarian;
   readonly reflection: Librarian;
@@ -82,7 +84,7 @@ export class Stage {
     scene.add(
       ...this.books.meshes,
       ...hallMeshes(cells, t),
-      ...new Cards(cells, t.props).meshes,
+      ...new Cards(cells, t.props, this.moths.scare).meshes,
       ...this.librarian.meshes,
       ...this.reflection.meshes,
       ...Object.values(this.gold).map(({ mesh }) => mesh)

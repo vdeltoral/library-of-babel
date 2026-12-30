@@ -283,13 +283,13 @@ HEIGHTS = dict(
     armchair=1.35, sphere=1.3, clock=2.35, papers=0.55, crate=0.95, bucket=1.1,
     pages=0.9, openbook=0.45, rug=1.9, ink=0.7, scraps=0.6, closedbook=0.5,
     moth0=0.2, moth1=0.2, moth2=0.2, moth3=0.2,
-    embers=0.36, flame0=0.78, flame1=0.78, flame2=0.78, flame3=0.78,
+    flame0=0.78, flame1=0.78, flame2=0.78, flame3=0.78,
 )  # fmt: skip
 
 
 def make_props():
     """Things that stand or lie in a room."""
-    props = {"embers": grid(load("extras"), 3, 2)[4]}
+    props = {}
     for sheet, names in (
         ("props1", "lamp stack lectern candles ladder stool"),
         ("props2", "armchair sphere clock papers crate bucket"),
@@ -363,6 +363,8 @@ def make_librarian():
     names = "book hook burning fly0 fly1 fly2".split()
     big = ("book", "hook")
     parts |= {k: (im, 0.7 if k in big else 0.42) for k, im in zip(names, grid(load("props3"), 3, 2))}
+    # sitting, looking down, crowing, about to leave, and four beats of the wings
+    parts |= {f"raven{i}": (im, 0.72) for i, im in enumerate(grid(load("raven"), 4, 2))}
     items = {k: resize(im, h=im.height * scale) for k, (im, scale) in parts.items()}
     sheet, rects = pack(items, 1280)
     save(sheet, "librarian", 90)

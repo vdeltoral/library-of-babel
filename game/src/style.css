@@ -696,8 +696,8 @@ kbd {
   font-size: min(1rem, 3.6vw);
   line-height: 1.35;
   color: var(--paper);
-  background: #15100dcc;
-  border-radius: var(--wobble);
+  text-shadow: 0 0 2px #000, 0 0 3px #000, 0 0 5px #000, 0 0 8px #000,
+    0 0 14px #000, 0 0 24px #000;
 }
 
 .credits p {
@@ -706,6 +706,11 @@ kbd {
 
 .credits a {
   color: inherit;
+  text-underline-offset: 0.15em;
+}
+
+.credits a:hover {
+  color: var(--paper-light);
 }
 
 /* a tall window: the picture above, the menu below */
