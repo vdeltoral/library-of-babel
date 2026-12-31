@@ -28,10 +28,13 @@ import {
   between,
   Distance,
   Goal,
+  Place,
   Room,
   roomAt,
   seedOf,
   Shelfmark,
+  Target,
+  targetOf,
 } from "./library";
 import { Raven } from "./raven";
 import { blaze } from "./render/hall";
@@ -133,7 +136,7 @@ export type Watcher = {
   mode(mode: Mode): void;
   /** A book is pointed at, or none. */
   pointed(mark: Shelfmark | null): void;
-  take(mark: Shelfmark, lost: boolean): void;
+  take(mark: Shelfmark, missing: boolean): void;
   carries(books: Carried[]): void;
   /** The main menu is asked for. */
   menu(): void;
@@ -255,6 +258,10 @@ export class Game {
 
   get room(): Room {
     return this.roomOf(this.column, this.floor);
+  }
+
+  get browsingWall(): number | undefined {
+    return this.mode === "shelf" ? this.wall : undefined;
   }
 
   private refresh(): void {
@@ -438,30 +445,31 @@ export class Game {
     });
   }
 
-  /** Stand somewhere at once: in the hexagon, or in front of a book. */
-  place(room: Room, goal?: Goal): void {
+  /** Stand in the room, at the centre of a wall, or in front of a book. */
+  place(room: Room, target?: Target): void {
     this.base = { room, column: 0, floor: 0 };
     this.next = null;
     this.column = 0;
     this.floor = 0;
-    this.goal = goal ? { goal, column: 0, floor: 0 } : null;
+    this.goal =
+      target && "book" in target ? { goal: target, column: 0, floor: 0 } : null;
     this.flights = [];
     this.hook = this.burning = this.slip = null;
     this.stage.cells.reset((c, f) => seedOf(this.roomOf(c, f)));
     this.refresh();
-    const at = goal ? this.before(goal) : { x: -0.9, z: 3.35 };
+    const at = target ? this.before(target) : { x: -0.9, z: 3.35 };
     const spot = this.ground.nearest(at) ?? at;
     this.stage.librarian.at.set(spot.x, 0, spot.z);
     this.stop();
-    const target = this.home();
-    this.stage.view.target.set(target.x, target.y, target.z);
+    const home = this.home();
+    this.stage.view.target.set(home.x, home.y, home.z);
   }
 
   /** Where to stand to reach a book. */
-  private before({ wall, shelf, book }: Shelfmark): Vec2 {
+  private before(target: Target): Vec2 {
+    const { wall } = target;
     const { right, normal } = CASES[wall - 1];
-    const cell = this.stage.cells.at(this.column, this.floor);
-    const t = cell.room.books[bookIndex(wall, shelf, book)].t * 0.55;
+    const t = "book" in target ? this.bookAt(target).t * 0.55 : 0;
     const d = CASE_APOTHEM - 1.15;
     return {
       x: right.x * t - normal.x * d,
@@ -500,7 +508,6 @@ export class Game {
     let top = this.input.running ? RUN : WALK;
     if (ix || iy) {
       this.stop();
-      this.showing = null;
       // the floor is foreshortened: walk where the thumb points on the screen
       const up = iy * 1.3;
       const d = Math.hypot(ix, up) || 1;
@@ -737,7 +744,7 @@ export class Game {
    * Go to another room. A near one is reached step by step. On the way to a far
    * one the picture closes, and opens again where the way ends.
    */
-  async travel(find: Promise<Room>): Promise<void> {
+  async travel(find: Promise<Room>, link?: Place): Promise<void> {
     if (this.busy) return;
     this.busy = true;
     try {
@@ -746,13 +753,14 @@ export class Game {
         await this.tween(0.05);
       this.stop();
       this.clearOffer();
-      await (this.calm.matches ? this.fade(find) : this.journey(find));
+      if (link || this.calm.matches) await this.fade(find, link);
+      else await this.journey(find);
     } finally {
       this.busy = false;
       this.haste = 1;
       if (this.mode === "led") this.setMode("walk");
     }
-    this.look();
+    if (this.mode === "walk") this.look();
   }
 
   private async journey(find: Promise<Room>): Promise<void> {
@@ -956,7 +964,7 @@ export class Game {
     this.sound.wind(true);
   }
 
-  private async fade(find: Promise<Room>): Promise<void> {
+  private async fade(find: Promise<Room>, link?: Place): Promise<void> {
     const before = this.mode;
     this.irisGoal = 0;
     this.setMode("still");
@@ -965,8 +973,10 @@ export class Game {
         find,
         new Promise((done) => setTimeout(done, 450)),
       ]);
-      this.place(room, room.origin.goal);
+      const target = link ? targetOf(room, link) : room.origin.goal;
+      this.place(room, target);
       this.setMode("walk");
+      if (link && target) this.show(target);
     } catch (e) {
       this.setMode(before === "still" ? "walk" : before);
       throw e;
@@ -1069,7 +1079,7 @@ export class Game {
   }
 
   /** Turn to the view that shows a book's wall. */
-  private face(goal: Goal | undefined, now = false): void {
+  private face(goal: Target | undefined, now = false): void {
     if (!goal) return;
     const { normal } = CASES[goal.wall - 1];
     this.yaw = nearTurn(this.yaw, Math.atan2(normal.x, normal.z));
@@ -1194,7 +1204,7 @@ export class Game {
   // ---- a wall of books
 
   /** Walk to a bookcase of this room and look at its shelves. */
-  openWall(wall: number, mark: Shelfmark | null = null): void {
+  openWall(wall: number): void {
     if (this.mode !== "walk") return;
     const { at } = this.stage.librarian;
     const { normal, right } = CASES[wall - 1];
@@ -1208,11 +1218,11 @@ export class Game {
       this.walkTo(spot, () => {
         const { x, z } = this.stage.librarian.at;
         if (CASE_APOTHEM + normal.x * x + normal.z * z < 2.2)
-          this.enterShelf(wall, mark);
+          this.enterShelf(wall, null);
       });
       return;
     }
-    this.enterShelf(wall, mark);
+    this.enterShelf(wall, null);
   }
 
   private enterShelf(wall: number, mark: Shelfmark | null): void {
@@ -1250,7 +1260,6 @@ export class Game {
 
   leaveShelf(): void {
     if (this.mode !== "shelf" || this.taken) return;
-    this.showing = null;
     this.opening = 0;
     this.point(null);
     this.setMode("walk");
@@ -1323,11 +1332,11 @@ export class Game {
     if (lost && !linked) return;
     // the gap that a book in the arm has left
     const held = this.carried.find((book) => isSame(book, this.room, mark));
-    if (held) return this.giveBack(held);
+    if (held && !linked) return this.giveBack(held);
     this.point(mark);
     this.taken = mark;
     this.sound.slide();
-    this.watcher.take(mark, lost);
+    this.watcher.take(mark, lost || !!held);
   }
 
   /** What is known about a book of this room, if it was looked for. */
@@ -1343,13 +1352,14 @@ export class Game {
       : null;
   }
 
-  /** Open the wall with a book on it, and then the book. */
-  show(mark: Shelfmark): void {
-    this.openWall(mark.wall, mark);
-    this.showing = mark;
+  /** A link starts at the shelves, without a walk across the room. */
+  show(target: Target): void {
+    this.face(target, true);
+    const mark = "book" in target ? target : null;
+    this.enterShelf(target.wall, mark);
+    this.open = 1;
+    if (mark) this.take(mark, true);
   }
-
-  private showing: Shelfmark | null = null;
 
   /** Put it back. */
   putBack(): void {
@@ -1665,11 +1675,6 @@ export class Game {
     const slot = cells.slotOf(this.column, this.floor) * ROOM_BOOKS;
     this.pull += (1 - this.pull) * (1 - Math.exp(-dt * 16));
     this.pullOut = clamp(this.pullOut + (this.taken ? dt : -dt) / 0.22, 0, 1);
-    if (this.showing && this.mode === "shelf" && this.open === 1) {
-      const mark = this.showing;
-      this.showing = null;
-      this.take(mark, true);
-    }
     const { pointedAt } = this;
     if (pointedAt) {
       const { wall, shelf, book } = pointedAt;

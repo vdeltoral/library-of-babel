@@ -42,7 +42,7 @@ HOST=127.0.0.1 PORT=3000 DATA_DIR=./data yarn start
 - 32 characters, 4 walls, 5 shelves, 32 books, 410 pages, 40 lines, 80 characters. A book's text is its position times a constant, modulo 32^1312000 - 1.
 - The library is cyclic: the room west of room `1` is `0`, the last one. Up and down are 1024 rooms apart.
 - A room address is a short base-32 number (`a3f`), a count from the end (`0`, `-1`), or an anchor with an offset (`@id+5`). An anchor is a stored recipe of about 100 bytes, because a full room number takes 1.3 MB.
-- Links to a place are `/at/<room>[.<wall>.<shelf>.<book>.<page>]`. A link opens its place at once, without the main menu, unless the saved game is in the same place.
+- Links use `/at/<room>`, `/at/<room>.<wall>` or `/at/<room>.<wall>.<shelf>.<book>[.<page>]`. They open the room, wall or book directly, even when the save matches. A book opens on page 1 if the link omits the page.
 - Rooms are numbered from 1. The game shows rooms `0`, `-1` and so on with the ends of their real numbers, `1j6cp…6cpj6`.
 - `/fullref.html#<room>.<wall>.<shelf>.<book>.<page>` shows the whole room number as plain text. Tom Snelling's `/fullref/` and `/ref/` take the same number.
 - Word highlights use `src/public/words.txt`, as the text pages do, but with a hand-made list for words of two letters.

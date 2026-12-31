@@ -118,6 +118,7 @@ export class Hud {
       h(
         "div",
         { class: "leave" },
+        iconButton("share", "Share", actions.share),
         iconButton("close", "Close", actions.leave, "Esc")
       )
     );

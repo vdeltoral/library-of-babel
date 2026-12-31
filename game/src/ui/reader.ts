@@ -312,14 +312,14 @@ export class Reader {
     at: Shelfmark,
     page: number,
     mark: Mark | undefined,
-    source: "shelf" | "carried" | "lost"
+    source: "shelf" | "carried" | "missing"
   ): void {
     this.volume = new Volume(room, at);
     this.mark = mark;
     this.title.textContent = titleOf(at);
     const carried = source === "carried";
     this.carried = carried;
-    this.carry.hidden = source === "lost";
+    this.carry.hidden = source === "missing";
     this.carry.replaceChildren(
       icon(carried ? "volume" : "take"),
       h("span", {}, carried ? "Put back" : "Take")

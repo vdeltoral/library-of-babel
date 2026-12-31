@@ -6,8 +6,6 @@ import { prepareEngine } from "./engine";
 import { Game } from "./game";
 import {
   addressOf,
-  formatPlace,
-  Goal,
   nameOf,
   openRoom,
   Place,
@@ -17,6 +15,7 @@ import {
   randomRoom,
   Room,
   searchRoom,
+  targetOf,
   urlOf,
 } from "./library";
 import { loadGame, saveGame } from "./save";
@@ -40,17 +39,6 @@ const find = <T extends Element>(selector: string) =>
 
 const canvas = find<HTMLCanvasElement>("#scene");
 const title = find<HTMLElement>("#title");
-
-/** The book of an address, with what is known about the text in it. */
-function goalOf(room: Room, { mark, page }: Place): Goal | undefined {
-  if (!mark) return undefined;
-  const known = room.offset === 0n ? room.origin.goal : undefined;
-  const isKnown =
-    known?.wall === mark.wall &&
-    known.shelf === mark.shelf &&
-    known.book === mark.book;
-  return { ...mark, page: page ?? 1, mark: isKnown ? known.mark : undefined };
-}
 
 async function begin() {
   const renderer = new THREE.WebGLRenderer({
@@ -100,6 +88,8 @@ async function begin() {
     }
     keep();
   };
+  const here = () =>
+    visit({ room: addressOf(game.room), wall: game.browsingWall });
 
   const share = async () => {
     const url = location.origin + urlOf(place);
@@ -135,7 +125,7 @@ async function begin() {
       giveBack: () => game.giveBack(),
       closed: () => {
         game.putBack();
-        visit({ room: addressOf(game.room) });
+        here();
       },
     },
     sound
@@ -151,19 +141,25 @@ async function begin() {
     fault = "";
   };
 
-  const travel = async (to: Promise<Room>) => {
+  const travel = async (to: Promise<Room>, link?: Place) => {
     if (menu.isOpen) play();
     try {
-      await game.travel(to);
+      await game.travel(to, link);
     } catch (e) {
       toast((e as Error).message);
     }
   };
 
-  const go = async (to: Place) => {
-    const { origin, offset } = await openRoom(to.room);
-    const goal = goalOf({ origin, offset }, to);
-    return { origin: { ...origin, goal }, offset };
+  const go = (to: Place, link = false) => {
+    const room = openRoom(to.room);
+    if (link || to.wall || to.mark) return travel(room, to);
+    // A room name alone does not select the book that led to its discovery.
+    return travel(
+      room.then(({ origin, offset }) => ({
+        origin: { ...origin, goal: undefined },
+        offset,
+      }))
+    );
   };
 
   /** Rooms with a name that is too long to show, by what is shown of it. */
@@ -181,7 +177,7 @@ async function begin() {
 
   const search = searchPanel((text, mode) => travel(searchRoom(text, mode)));
   const bookmarks = bookmarkPanel(
-    (to) => void travel(go(to)),
+    (to) => void go(to),
     () => ({ room: place.room, name: nameOf(game.room) })
   );
 
@@ -189,7 +185,7 @@ async function begin() {
     search,
     rooms: roomPanel((name) => {
       const to = placeOfName(name);
-      if (to) void travel(go(to));
+      if (to) void go(to, name.includes("/"));
       return !!to;
     }),
     random: () => void travel(randomRoom()),
@@ -228,9 +224,16 @@ async function begin() {
         showRoom(at);
       },
       offers: (offer) => hud.setOffer(offer),
-      mode: (mode) => hud.setMode(mode),
+      mode: (mode) => {
+        hud.setMode(mode);
+        if (
+          (mode === "shelf" && !place.mark) ||
+          (mode === "walk" && place.wall)
+        )
+          here();
+      },
       pointed: (mark) => hud.point(mark),
-      take: (mark, lost) => {
+      take: (mark, missing) => {
         const goal = game.goalAt(mark);
         const page = goal?.page ?? 1;
         visit({ room: place.room, mark, page });
@@ -242,7 +245,7 @@ async function begin() {
               mark,
               page,
               goal?.mark,
-              lost ? "lost" : "shelf"
+              missing ? "missing" : "shelf"
             ),
           230
         );
@@ -264,8 +267,8 @@ async function begin() {
   };
   addEventListener("resize", resize);
   resize();
-  const goal = at && !fault ? goalOf(room, at) : undefined;
-  game.place(room, goal);
+  const target = at && !fault ? targetOf(room, at) : undefined;
+  game.place(room, target);
   hud.pause(true);
 
   let last = performance.now();
@@ -295,14 +298,10 @@ async function begin() {
 
   const begins = () => {
     play();
-    visit(goal && at ? at : { room: addressOf(room) });
-    if (goal) game.show(goal);
+    visit(target && at ? at : { room: addressOf(room) });
+    if (target) game.show(target);
   };
-  const isLink =
-    address &&
-    !fault &&
-    (!saved || formatPlace(address) !== formatPlace(saved.place));
-  if (isLink) {
+  if (address && !fault) {
     // straight to the place; browsers allow sound after the first touch
     for (const type of ["pointerup", "keydown"])
       addEventListener(type, () => sound.start(), { once: true });
@@ -311,6 +310,9 @@ async function begin() {
   } else {
     menu.open(menuItems(begins), null);
   }
+  addEventListener("hashchange", () => {
+    if (location.pathname === "/" && placeOf(location)) location.reload();
+  });
   if (import.meta.env.DEV) Object.assign(window, { game, stage, sound, menu });
 }
 

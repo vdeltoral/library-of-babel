@@ -168,6 +168,7 @@ footer button.icon::after {
 
 footer button.flip::after,
 .compass button.icon:first-child::after,
+.leave button.icon:first-child::after,
 .carried button.icon::after {
   right: auto;
   left: 0;
@@ -231,6 +232,9 @@ footer button.flip::after,
   left: 50%;
   top: calc(var(--safe-t) + 4px);
   translate: -50% 0;
+  max-width: calc(100% - 2 * max(var(--safe-l), var(--safe-r)) - 112px);
+  white-space: normal;
+  text-align: center;
 }
 
 .volume:empty {
@@ -356,7 +360,10 @@ footer button.flip::after,
 
 .hud .leave {
   top: var(--safe-t);
+  left: var(--safe-l);
   right: var(--safe-r);
+  display: flex;
+  justify-content: space-between;
 }
 
 .hud .offers {

@@ -19,6 +19,75 @@ def play(page: Page):
     page.keyboard.press("Enter")
 
 
+def check_links(page: Page, site: str):
+    hud = page.locator(".hud")
+    reader = page.locator(".reader[open]")
+    number = reader.get_by_role("textbox", name="Page")
+    room = site + "/at/1"
+    wall = room + ".2"
+    book = wall + ".2.19"
+    # Keep Share inside the test browser, off the system clipboard.
+    page.add_init_script("""
+        Object.defineProperty(navigator, "clipboard", {
+          value: { writeText: async url => { window.shared = url; } }
+        });
+        Object.defineProperty(navigator, "share", {
+          value: async ({url}) => { window.shared = url; }
+        });
+    """)
+
+    def share(view, url):
+        expect(page).to_have_url(url)
+        view.get_by_role("button", name="Share", exact=True).click()
+        page.wait_for_function("url => window.shared === url", arg=url)
+
+    page.goto(book)
+    expect(number).to_have_value("1")
+    expect(reader.locator("h2")).to_have_text("Wall 2, Shelf 2, Book 19")
+    share(reader, book + ".1")
+    page.reload()
+    expect(number).to_have_value("1")
+    page.keyboard.press("Escape")
+    share(hud, wall)
+    page.reload()
+    expect(hud).to_have_attribute("data-mode", "shelf")
+    expect(reader).to_have_count(0)
+    page.keyboard.press("ArrowRight")
+    expect(hud.locator(".volume")).to_contain_text("Wall 2,")
+    page.keyboard.press("Escape")
+    share(hud, room)
+    page.reload()
+    expect(hud).to_have_attribute("data-mode", "walk")
+    expect(hud.locator(".plaque")).to_have_text("Room 1")
+
+    def go(url):
+        hud.get_by_role("button", name="Go to room").click()
+        address = page.get_by_role("textbox", name="Room name")
+        address.fill(url)
+        address.press("Enter")
+
+    go(book + ".410")
+    expect(number).to_have_value("410")
+    share(reader, book + ".410")
+    take = reader.get_by_role("button", name="Take", exact=True)
+    take.click()
+    expect(page).to_have_url(room)
+
+    # A pasted link must not return or duplicate a book in the player's arm.
+    go(book + ".2")
+    expect(number).to_have_value("2")
+    expect(take).to_be_hidden()
+    page.keyboard.press("Escape")
+    expect(page).to_have_url(wall)
+    page.keyboard.press("Escape")
+    expect(hud.get_by_role("button", name="Read book")).to_be_visible()
+
+    go(room + ".4")
+    expect(hud).to_have_attribute("data-mode", "shelf")
+    share(hud, room + ".4")
+    page.close()
+
+
 def check_game(page: Page, site: str):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -88,6 +157,7 @@ if __name__ == "__main__":
             (playwright.webkit, {}),
         ):
             browser = engine.launch(**options)
+            check_links(browser.new_page(viewport={"width": 360, "height": 640}), site)
             check_game(browser.new_page(), site)
             check_storage(browser.new_page(), site)
             browser.close()

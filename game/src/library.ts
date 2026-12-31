@@ -2,7 +2,7 @@
   Addresses in the library, and the questions about what is written there.
 */
 
-import { PAGES } from "../../src/constants";
+import { BOOKS, PAGES } from "../../src/constants";
 import { request } from "./engine";
 import { ROOMS_PER_FLOOR } from "./layout";
 
@@ -133,10 +133,35 @@ export const randomNearbyRoom = (): Room => ({
       .reduce((n, word) => n * 32n + BigInt(word % 32), 0n) + 1n,
 });
 
-export type Place = { room: string; mark?: Shelfmark; page?: number };
+export type Place = {
+  room: string;
+  /** A wall without a particular book. */
+  wall?: number;
+  mark?: Shelfmark;
+  page?: number;
+};
 
-export const formatPlace = ({ room, mark, page }: Place) =>
-  mark ? [room, mark.wall, mark.shelf, mark.book, page ?? 1].join(".") : room;
+export type Target = { wall: number } | Goal;
+
+/** The search highlight belongs only to the original book in its own room. */
+export function targetOf(
+  room: Room,
+  { wall, mark, page }: Place
+): Target | undefined {
+  if (!mark) return wall ? { wall } : undefined;
+  const known = room.offset === 0n ? room.origin.goal : undefined;
+  const isKnown =
+    known?.wall === mark.wall &&
+    known.shelf === mark.shelf &&
+    known.book === mark.book;
+  return { ...mark, page: page ?? 1, mark: isKnown ? known.mark : undefined };
+}
+
+export function formatPlace({ room, wall, mark, page }: Place): string {
+  if (mark)
+    return [room, mark.wall, mark.shelf, mark.book, page ?? 1].join(".");
+  return wall === undefined ? room : [room, wall].join(".");
+}
 
 /** Servers and address bars take only so much; the rest stays in the browser. */
 const LONGEST_PATH = 1800;
@@ -148,7 +173,9 @@ export const urlOf = (place: Place): string => {
 
 function fromLink(text: string): Place | null {
   try {
-    return parsePlace(decodeURIComponent(text).toLowerCase());
+    return parsePlace(
+      decodeURIComponent(text).toLowerCase().replace(/\/$/, "")
+    );
   } catch {
     return null; // incomplete percent escape
   }
@@ -159,22 +186,23 @@ export const placeOf = ({ pathname, hash }: Location): Place | null =>
 
 export function parsePlace(text: string): Place | null {
   const match =
-    /^(@(?:[0-9a-v]{12}|~[a-z0-9_]+)(?:[+-]\d{1,18})?|-?[0-9a-v]{1,64})(?:\.([1-4])\.([1-5])\.(\d{1,2})(?:\.(\d{1,3}))?)?$/.exec(
+    /^(@(?:[0-9a-v]{12}|~[a-z0-9_]+)(?:[+-]\d{1,18})?|-?[0-9a-v]{1,64})(?:\.([1-4])(?:\.([1-5])\.(\d{1,2})(?:\.(\d{1,3}))?)?)?$/.exec(
       text
     );
   if (!match) return null;
   const [, room, wall, shelf, book, page] = match;
   if (!wall) return { room };
+  if (!shelf) return { room, wall: +wall };
   const mark = { wall: +wall, shelf: +shelf, book: +book };
   const p = +(page ?? 1);
-  if (mark.book < 1 || mark.book > 32 || p < 1 || p > PAGES) return null;
+  if (mark.book < 1 || mark.book > BOOKS || p < 1 || p > PAGES) return null;
   return { room, mark, page: p };
 }
 
 /** What someone types or pastes as the name of a room, or a link to one. */
 export const placeNamed = (text: string): Place | null => {
   let name = text.trim();
-  const link = /\/(?:at\/|#)([^/?#]+)$/.exec(name);
+  const link = /\/(?:at\/|#)([^/?#]+)\/?(?:[?#].*)?$/.exec(name);
   if (link) return fromLink(link[1]);
   name = name.toLowerCase().replace(/^room\b|\s/g, "");
   // rooms are numbered from 1
