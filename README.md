@@ -2,7 +2,7 @@
 
 A functional, complete, true-to-scale re-creation of the [Library of Babel](https://en.wikipedia.org/wiki/The_Library_of_Babel) [[.pdf](https://libraryofbabel.app/pdf/Borges-The-Library-of-Babel.pdf)].
 
-This version is a browser game. Walk through the rooms, read any book on the shelves, and search for the one that contains your text. You can also throw books down the shaft or burn them.
+This version is a browser game. Walk through the rooms, read any book on the shelves, and search for the one that contains your text.
 
 Play it at [thelibraryofbabel.pages.dev](https://thelibraryofbabel.pages.dev).
 
