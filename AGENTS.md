@@ -12,6 +12,8 @@ A walkable, isometric Library of Babel for the browser. A fork of [tdjsnelling/b
 | `src/api.ts` | `/api/room`, `/api/book`, `/api/random`, `/api/search` |
 | `src/index.ts` | The Koa app: the game, the API and upstream's text pages |
 | `src/store.ts` | Key-value store: S3 if `AWS_REGION` and `BUCKET_NAME` are set, else files in `DATA_DIR` |
+| `links/` | Cloudflare Worker, private R2 room cache and SQLite Durable Object index for Pages. See `links/README.md` |
+| `game/src/links.ts`, `src/room-link.ts` | Convert between local recipes and public room IDs |
 | `game/` | The client: three.js, Vite, TypeScript without a framework |
 | `game/src/engine.ts`, `engine.worker.ts` | Who answers: the server, or the worker if `LOCAL_ENGINE` is set |
 | `game/src/layout.ts` | Measurements of a room, in metres. All geometry uses them |
@@ -48,7 +50,7 @@ HOST=127.0.0.1 PORT=3000 DATA_DIR=./data yarn start
 - Word highlights use `src/public/words.txt`, as the text pages do, but with a hand-made list for words of two letters.
 - Work on `master`. There are no feature branches.
 - `/` serves the game only if `dist/game/index.html` exists when the server starts. Upstream's home page is always at `/text`.
-- Without a store, an anchor is its own recipe: `@~r<seed>` or `@~s<seed><mode><text>`. The server reads those addresses too. Addresses over 1800 characters go after a `#`.
+- The browser engine, saves and bookmarks use `@~r<seed>` or `@~s<seed><mode><text>`. Pages links use `@` and a 32-digit hex ID. Keep recipes out of the address bar and full reference links. Koa uses its own 12-digit IDs.
 - About half of the hallways have a fireplace instead of a tall mirror (`hasFire` in `game/src/decor.ts`).
 - `Game.update` sets `shared.uTime`, the clock of every shader. Without it, fires and moths stand still.
 - A raven visits after some minutes or rooms (`game/src/raven.ts`). On the dev server, `game.raven.due = -1` in the console calls it.

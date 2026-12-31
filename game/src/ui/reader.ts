@@ -10,6 +10,7 @@ import {
   titleOf,
   Volume,
 } from "../library";
+import { referenceRoom } from "../links";
 import { preference, savePreference } from "../save";
 import { Sound } from "../sound";
 import { findWords, loadWords, Range } from "../words";
@@ -390,7 +391,9 @@ export class Reader {
     if (!volume) return;
     this.page = page;
     this.actions.turned(page, this.carried);
-    const place = { room: addressOf(volume.room), mark: volume.mark, page };
+    const room = await referenceRoom(addressOf(volume.room));
+    if (this.volume !== volume || this.page !== page) return;
+    const place = { room, mark: volume.mark, page };
     this.reference.href = `/fullref.html#${formatPlace(place)}`;
     await this.draw();
   }

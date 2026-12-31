@@ -18,6 +18,7 @@ import {
   targetOf,
   urlOf,
 } from "./library";
+import { publish } from "./links";
 import { loadGame, saveGame } from "./save";
 import { Sound } from "./sound";
 import { Stage } from "./stage";
@@ -52,7 +53,7 @@ async function begin() {
   prepareEngine();
   const saved = loadGame();
   const address = placeOf(location);
-  const at = address ?? saved?.place;
+  let at = address ?? saved?.place;
   let fault = "";
   const firstRoom = async () => {
     if (!at) return randomNearbyRoom();
@@ -60,6 +61,15 @@ async function begin() {
       return await openRoom(at.room);
     } catch (e) {
       fault = (e as Error).message;
+      if (address && saved) {
+        at = saved.place;
+        try {
+          return await openRoom(at.room);
+        } catch {
+          // The saved room is also unavailable.
+        }
+      }
+      at = undefined;
       return randomNearbyRoom();
     }
   };
@@ -78,21 +88,41 @@ async function begin() {
   const keep = () => {
     if (playing) saveGame(place, game.lost);
   };
+  const updateAddress = () =>
+    history.replaceState(null, "", urlOf(place) ?? "/");
   const visit = (next: Place) => {
     place = next;
-    try {
-      history.replaceState(null, "", urlOf(place));
-    } catch {
-      // the text of a whole book does not fit
-      history.replaceState(null, "", "/");
-    }
     keep();
+    updateAddress();
+    // A slow upload must never take the player back to an earlier page.
+    publish(next.room)?.then(
+      () => {
+        if (place === next) updateAddress();
+      },
+      () => {
+        // Play and local bookmarks still work. Share can retry the upload.
+      }
+    );
   };
   const here = () =>
     visit({ room: addressOf(game.room), wall: game.browsingWall });
 
   const share = async () => {
-    const url = location.origin + urlOf(place);
+    const current = place;
+    const upload = publish(current.room, true);
+    if (upload) {
+      try {
+        await upload;
+        if (place !== current) return;
+        updateAddress();
+      } catch (e) {
+        toast((e as Error).message);
+        return;
+      }
+    }
+    const path = urlOf(current);
+    if (!path) return toast("Couldn't create a link");
+    const url = location.origin + path;
     if (navigator.share && matchMedia("(pointer: coarse)").matches) {
       try {
         await navigator.share({ url });
@@ -137,8 +167,6 @@ async function begin() {
     menu.close();
     hud.pause(false);
     game.start();
-    if (fault) toast(fault);
-    fault = "";
   };
 
   const travel = async (to: Promise<Room>, link?: Place) => {
@@ -267,7 +295,7 @@ async function begin() {
   };
   addEventListener("resize", resize);
   resize();
-  const target = at && !fault ? targetOf(room, at) : undefined;
+  const target = at ? targetOf(room, at) : undefined;
   game.place(room, target);
   hud.pause(true);
 
@@ -298,7 +326,7 @@ async function begin() {
 
   const begins = () => {
     play();
-    visit(target && at ? at : { room: addressOf(room) });
+    visit({ ...(target ? at : undefined), room: addressOf(room) });
     if (target) game.show(target);
   };
   if (address && !fault) {
@@ -309,6 +337,7 @@ async function begin() {
     setTimeout(begins, 150);
   } else {
     menu.open(menuItems(begins), null);
+    if (fault) toast(fault);
   }
   addEventListener("hashchange", () => {
     if (location.pathname === "/" && placeOf(location)) location.reload();

@@ -59,6 +59,11 @@ export function searchPanel(
         )
       )
     ),
+    h(
+      "small",
+      {},
+      "The library stores your search text. Anyone with the link can read it."
+    ),
     button
   );
   text.addEventListener("keydown", (e) => {

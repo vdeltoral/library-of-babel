@@ -13,6 +13,7 @@ import { shake256 } from "@noble/hashes/sha3";
 import { bytesToHex, randomBytes } from "@noble/hashes/utils";
 import { GMPFunctions, mpz_ptr } from "gmp-wasm";
 import { digitsToText, reduce, textToDigits } from "./babel";
+import { SPELLED } from "./room-link";
 import {
   ALPHA,
   BOOKS,
@@ -79,7 +80,6 @@ type Anchor = {
   digits. A search adds its mode and its text, where digits stand for the
   characters that mean something else in an address.
 */
-const SPELLED = /^~(?:r([0-9a-v]{16})|s([0-9a-v]{16})([0-3])([a-z_0-5]+))$/;
 const SIGNS = "\n,.!?-";
 
 const spell = (recipe: Recipe): string =>

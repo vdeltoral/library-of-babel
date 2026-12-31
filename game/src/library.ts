@@ -5,6 +5,7 @@
 import { BOOKS, PAGES } from "../../src/constants";
 import { request } from "./engine";
 import { ROOMS_PER_FLOOR } from "./layout";
+import { publicRoom, resolveRoom } from "./links";
 
 export type Shelfmark = { wall: number; shelf: number; book: number };
 
@@ -163,12 +164,9 @@ export function formatPlace({ room, wall, mark, page }: Place): string {
   return wall === undefined ? room : [room, wall].join(".");
 }
 
-/** Servers and address bars take only so much; the rest stays in the browser. */
-const LONGEST_PATH = 1800;
-
-export const urlOf = (place: Place): string => {
-  const text = formatPlace(place);
-  return text.length > LONGEST_PATH ? `/#${text}` : `/at/${text}`;
+export const urlOf = (place: Place): string | null => {
+  const room = publicRoom(place.room);
+  return room ? "/at/" + formatPlace({ ...place, room }) : null;
 };
 
 function fromLink(text: string): Place | null {
@@ -186,7 +184,7 @@ export const placeOf = ({ pathname, hash }: Location): Place | null =>
 
 export function parsePlace(text: string): Place | null {
   const match =
-    /^(@(?:[0-9a-v]{12}|~[a-z0-9_]+)(?:[+-]\d{1,18})?|-?[0-9a-v]{1,64})(?:\.([1-4])(?:\.([1-5])\.(\d{1,2})(?:\.(\d{1,3}))?)?)?$/.exec(
+    /^(@(?:[0-9a-f]{32}|[0-9a-v]{12}|~[a-z0-9_]+)(?:[+-]\d{1,18})?|-?[0-9a-v]{1,64})(?:\.([1-4])(?:\.([1-5])\.(\d{1,2})(?:\.(\d{1,3}))?)?)?$/.exec(
       text
     );
   if (!match) return null;
@@ -235,7 +233,8 @@ export async function openRoom(address: string): Promise<Room> {
         ? -parse32(address.slice(1))
         : parse32(address),
     };
-  const [, anchor, steps] = /^(@[^+-]+)(.*)$/.exec(address) as string[];
+  const local = await resolveRoom(address);
+  const [, anchor, steps] = /^(@[^+-]+)(.*)$/.exec(local) as string[];
   const offset = BigInt(steps || 0);
   const known = origins.get(anchor);
   const origin =

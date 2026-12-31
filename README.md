@@ -34,6 +34,16 @@ yarn start
 
 Then open `http://localhost:3000`.
 
+## Sharing a place
+
+Links can open a room, a wall, or a particular page. For example, `/at/1.2.3.4.5` opens room 1, wall 2, shelf 3, book 4, page 5.
+
+On the Pages site, a search or random book gets a short ID. The browser sends the seed, search mode and search text to a Cloudflare Worker. Anyone with the link can recover that text. Walking to a nearby room adds an offset to the ID.
+
+The game keeps your bookmarks and saved game in this browser. The shared cache can drop old links when it fills up. Open a local bookmark and use Share to restore its link.
+
+For a local Pages build, run the [room link service](links/README.md) alongside the game. The Koa server uses its own store.
+
 ## Credits
 
 Based on [babel](https://github.com/tdjsnelling/babel) by Tom Snelling, which is based on the short story [The Library of Babel](https://en.wikipedia.org/wiki/The_Library_of_Babel) by Jorge Luis Borges.
