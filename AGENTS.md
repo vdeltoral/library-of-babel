@@ -52,7 +52,7 @@ HOST=127.0.0.1 PORT=3000 DATA_DIR=./data yarn start
 - About half of the hallways have a fireplace instead of a tall mirror (`hasFire` in `game/src/decor.ts`).
 - `Game.update` sets `shared.uTime`, the clock of every shader. Without it, fires and moths stand still.
 - A raven visits after some minutes or rooms (`game/src/raven.ts`). On the dev server, `game.raven.due = -1` in the console calls it.
-- A thrown or burned book leaves a gap on its shelf until "New game". This is only in the player's save: links and the text pages still show the book.
+- Play resumes the saved game or starts one if there is no save. A thrown or burned book leaves a gap on its shelf in the player's save. Links and the text pages still show the book.
 - The public site is the Cloudflare Pages project `thelibraryofbabel`, at `thelibraryofbabel.pages.dev`. It has no Git build: run `yarn build:pages`, then from a folder outside this repo `wrangler pages deploy <repo>/dist/pages --project-name thelibraryofbabel --branch main`. Inside the repo, wrangler rewrites `package.json` and adds config files. Do not add a long cache time for `/assets/*`: Pages answers a missing file with `index.html` and status 200, and during a deploy a browser would keep that answer.
 - Page contents differ from libraryofbabel.info, which uses another algorithm. Do not copy its code: it has no license.
 - The sound effects are synthesized because the repo is public and GPL: do not add recordings without a license that permits it. The music was made for this game with ACE Music v1 Flash, whose license claims no rights in its output. `tools/pack_music.sh <loop.flac>` packs it, and `MUSIC` in `game/src/sound.ts` holds its length.

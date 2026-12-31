@@ -11,6 +11,14 @@ import sys
 from playwright.sync_api import Page, expect, sync_playwright
 
 
+def play(page: Page):
+    menu = page.get_by_role("navigation", name="Main menu")
+    expect(menu.get_by_role("button")).to_have_text(["Play", "Bookmarks", "Settings"])
+    button = menu.get_by_role("button", name="Play", exact=True)
+    expect(button).to_be_focused()
+    page.keyboard.press("Enter")
+
+
 def check_game(page: Page, site: str):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -33,9 +41,9 @@ def check_game(page: Page, site: str):
     page.keyboard.press("ArrowLeft")
     expect(number).to_have_value("409")
 
-    # Continue from the home page, where the URL has no book or page number.
+    # Resume from the home page, where the URL has no book or page number.
     page.goto(site)
-    button("Continue").click()
+    play(page)
     expect(number).to_have_value("409")
     button("Take").click()
     hud.get_by_role("button", name="Up: room 101").click()
@@ -48,13 +56,13 @@ def check_game(page: Page, site: str):
     expect(page.locator(".bookmarks .go strong")).to_have_text("Room 1")
     page.keyboard.press("Escape")
 
-    # Restart while a stair animation still has a destination.
+    # A paused descent must reach its original destination.
     page.keyboard.press("f")
     expect(hud).to_have_attribute("data-mode", "climb")
     page.keyboard.press("Escape")
-    button("New game").click()
+    play(page)
     expect(hud).to_have_attribute("data-mode", "walk")
-    expect(hud.get_by_role("button", name="Browse")).to_be_visible()
+    expect(hud.locator(".plaque")).to_have_text("Room 1")
     assert not errors, errors
 
 
@@ -65,7 +73,7 @@ def check_storage(page: Page, site: str):
         });
     """)
     page.goto(site)
-    page.get_by_role("button", name="New game").click()
+    play(page)
     page.locator(".hud").get_by_role("button", name="Bookmarks").click()
     page.get_by_role("button", name="Add this room").click()
     expect(page.locator(".toast")).to_have_text("Couldn't save bookmarks")

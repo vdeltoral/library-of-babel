@@ -25,7 +25,7 @@ import { Stage } from "./stage";
 import { loadTextures } from "./textures";
 import { toast } from "./ui/dom";
 import { Hud } from "./ui/hud";
-import { Menu, MenuItem, newGamePanel, settingsPanel } from "./ui/menu";
+import { Menu, MenuItem, settingsPanel } from "./ui/menu";
 import {
   addBookmark,
   bookmarkPanel,
@@ -281,14 +281,8 @@ async function begin() {
   });
 
   const settings = settingsPanel(sound);
-  const restart = () => {
-    game.restart(randomNearbyRoom());
-    play();
-    visit({ room: addressOf(game.room) });
-  };
-  const ask = newGamePanel(restart);
-  const others: MenuItem[] = [
-    { label: "New game", choose: () => (game.lost.size ? ask() : restart()) },
+  const menuItems = (onPlay: () => void): MenuItem[] => [
+    { label: "Play", choose: onPlay },
     { label: "Bookmarks", choose: bookmarks },
     { label: "Settings", choose: settings },
   ];
@@ -296,7 +290,7 @@ async function begin() {
   const rest = () => {
     sound.fire(0, 0);
     hud.pause(true);
-    menu.open([{ label: "Continue", choose: play }, ...others], play);
+    menu.open(menuItems(play), play);
   };
 
   const begins = () => {
@@ -315,8 +309,7 @@ async function begin() {
     // the first pictures take longest
     setTimeout(begins, 150);
   } else {
-    const first = saved ? [{ label: "Continue", choose: begins }] : [];
-    menu.open([...first, ...others], null);
+    menu.open(menuItems(begins), null);
   }
   if (import.meta.env.DEV) Object.assign(window, { game, stage, sound, menu });
 }

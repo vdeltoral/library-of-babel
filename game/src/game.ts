@@ -324,7 +324,7 @@ export class Game {
     this.watcher.carries(books);
   }
 
-  /** The books in the arm are gone, until a new game begins. */
+  /** Record the missing books in the player's save. */
   private lose(): void {
     for (const { room, mark } of this.carried) {
       const address = addressOf(room);
@@ -334,30 +334,6 @@ export class Game {
     }
     this.setCarried([]);
     this.watcher.lost();
-  }
-
-  /** Every book is on its shelf again. */
-  restart(room: Room): void {
-    // A paused climb, throw or visit to the fire belongs to the old game.
-    this.track = [];
-    this.trackDone = () => undefined;
-    this.tweens = [];
-    this.resting = false;
-    this.showing = this.taken = null;
-    this.open = this.opening = this.pullOut = 0;
-    this.point(null);
-    this.clearOffer();
-    this.setMode("still");
-    const { librarian } = this.stage;
-    librarian.mood = "walk";
-    librarian.toss = null;
-    librarian.act = librarian.speed = 0;
-    blaze.value = 1;
-    this.lost.clear();
-    this.setCarried([]);
-    this.goal = null;
-    this.eye.yaw = this.yaw = HOME_YAW;
-    this.place(room);
   }
 
   /** Move the origin of the world to another cell. */

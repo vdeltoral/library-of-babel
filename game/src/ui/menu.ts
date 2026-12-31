@@ -173,36 +173,3 @@ export function settingsPanel(sound: Sound): () => void {
   );
   return () => dialog.showModal();
 }
-
-/** Ask before every book returns to its shelf. */
-export function newGamePanel(start: () => void): () => void {
-  const dialog: HTMLDialogElement = modal(
-    "panel",
-    "New game",
-    true,
-    head("New game", () => dialog),
-    h("p", {}, "Thrown and burned books return to their shelves."),
-    h(
-      "div",
-      { class: "choice" },
-      h(
-        "button",
-        {
-          type: "button",
-          class: "wide",
-          click: () => {
-            dialog.close();
-            start();
-          },
-        },
-        "New game"
-      ),
-      h(
-        "button",
-        { type: "button", class: "wide", click: () => dialog.close() },
-        "Cancel"
-      )
-    )
-  );
-  return () => dialog.showModal();
-}
