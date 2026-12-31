@@ -40,4 +40,8 @@ Based on [babel](https://github.com/tdjsnelling/babel) by Tom Snelling, which is
 
 The music, “The Lamps, Unceasing”, was made with [ACE Music](https://acemusic.ai).
 
-The code is [GPL-3.0](LICENSE). The typeface is [IM Fell DW Pica](https://iginomarini.com/fell/) by Igino Marini, under the [SIL Open Font License](https://openfontlicense.org).
+## License
+
+The game and server code are licensed under the [GNU General Public License, version 3 (GPL-3.0)](LICENSE).
+
+The typeface is [IM Fell DW Pica](https://iginomarini.com/fell/) by Igino Marini, under the [SIL Open Font License](https://openfontlicense.org).
